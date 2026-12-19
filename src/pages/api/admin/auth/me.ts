@@ -9,7 +9,10 @@ export const GET: APIRoute = async ({ request }) => {
   if (!result.session) {
     return new Response(JSON.stringify({ authenticated: false }), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      },
     });
   }
 
@@ -21,7 +24,10 @@ export const GET: APIRoute = async ({ request }) => {
     }),
     {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      },
     }
   );
 };
