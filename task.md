@@ -104,6 +104,7 @@ This status was audited against the actual `main` branch implementation, version
 - [x] Implement responsive layout.
 - [x] Implement services section.
 - [x] Implement proof/work section.
+- [x] Feature Krunditark on the homepage and work page in all five locales.
 - [x] Implement contact flow.
 - [x] Add analytics plan if needed.
 - [x] Add Google Analytics (GA4) with Measurement ID G-S8SSSCPTG9.
