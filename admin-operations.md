@@ -2,6 +2,17 @@
 
 This document defines the planning scope for Phase 4A admin operations, covering secure authentication, project board layout, project lifecycle states, client communication flow, future freelancer marketplace safeguards, and the technical approach for implementation.
 
+## ADM-003 sign-in entry
+
+The public admin login form does not need a Supabase client just to render.
+An unauthenticated request to `/admin` redirects to `/admin/login`. A submitted
+form or JSON request requires Supabase Auth and a server-verified admin profile
+before cookies are issued. The minimal protected landing page does not display
+project data; ADM-004 and the schema work in PR #65 are still required.
+
+Verify the production Supabase configuration and an authorized admin account
+before marking the live sign-in or intake workflow complete.
+
 ## Admin Workspace Scope
 
 ### What Is Included In Phase 4A
