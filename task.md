@@ -29,28 +29,31 @@ This status was audited against the actual `main` branch implementation, version
 
 ### Partial or requires external verification
 
+- ADM-003 auth helpers and middleware are implemented; operational role verification remains open.
+- ADM-007 is verified in a clean CI database; production migration acceptance remains open.
 - **ADM-002 is PARTIAL.** The repository contains the `profiles` and `admin_users` migrations, RLS policies, role-management functions, and tests. However, its Definition of Done also requires live Supabase Auth configuration and at least one real admin user. Those operational requirements cannot be proven from the repository and must be verified in Supabase before ADM-002 is marked complete.
 - Phase 5 deployment is represented by the live project and repository deployment configuration, but Cloudflare dashboard-only settings cannot be fully verified from GitHub alone.
 
 ### Not implemented
 
 - Payment-provider planning in Phase 4.
-- ADM-003 server-side admin authentication helpers and middleware.
 - ADM-004 admin project board.
 - ADM-005 admin project detail and status management.
 - ADM-006 admin client messaging UI/API.
-- ADM-007 `projects` / `project_messages` admin schema and RLS.
 - ADM-008 admin smoke tests and status-transition tests.
 - A dedicated content review checklist in Phase 6.
 
 ### Ongoing rather than one-time complete
+
+- Use this file as the EventNexus work queue. Read it before choosing the next item and update the matching entry and verification state in each EventNexus PR. Keep local, CI and production verification distinct.
 
 - `project-memory.md` maintenance remains an ongoing project hygiene task and should stay unchecked.
 
 ## Continuation Review - 2026-12-19
 
 - [x] Implement the public intake error and request-reference contract ([#48](https://github.com/pikkst/Eventnexus.eu/issues/48)). Preserve a saved request if the notification fails.
-- [ ] Verify the production intake end to end using one marked test request and an authorized recipient: Confirm the saved row using its ID, an admin reads that same request, and the notification reaches the controlled mailbox. A provider acceptance or an API success toast alone does not confirm delivery. Do not copy real customer data into the evidence.
+- [x] Verify production intake end to end (20 Dec 2026): One marked test request was accepted by the form, saved as a new lead, visible by the same ID in the signed-in inbox, and delivered to the authorized Gmail inbox through Resend. No live customer information is recorded here.
+- [ ] Ship a read-only inquiry detail view: Open an inquiry from its title and show submitted contact, brief, budget and timeline to admins only. Keep the list free of contact data. The implementation passes local desktop, 390px mobile and access checks with synthetic data; close only after merge and production verification using the existing marked lead.
 - [ ] Finish ADM-003 verification: Main already has session helpers, middleware, and login/logout/me endpoints. Confirm role and redirect coverage using isolated non-admin and admin fixtures; keep the checkbox open until the operational gate is verified.
 - [x] Verify [PR #65](https://github.com/pikkst/Eventnexus.eu/pull/65) against a clean test database without production credentials. The [main CI](https://github.com/pikkst/Eventnexus.eu/actions/runs/50513514459) applied the migrations and ran the admin schema and role checks. This does not confirm a production migration.
 - [ ] Continue ADM-004 to ADM-006 and ADM-008 once the admin schema and role checks are green. An admin sign-in screen is not evidence that the project board exists.
