@@ -52,7 +52,7 @@ This status was audited against the actual `main` branch implementation, version
 - [x] Implement the public intake error and request-reference contract ([#48](https://github.com/pikkst/Eventnexus.eu/issues/48)). Preserve a saved request if the notification fails.
 - [ ] Verify the production intake end to end using one marked test request and an authorized recipient: Confirm the saved row using its ID, an admin reads that same request, and the notification reaches the controlled mailbox. A provider acceptance or an API success toast alone does not confirm delivery. Do not copy real customer data into the evidence.
 - [ ] Finish ADM-003 verification: Main already has session helpers, middleware, and login/logout/me endpoints. Confirm role and redirect coverage using isolated non-admin and admin fixtures; keep the checkbox open until the operational gate is verified.
-- [ ] Review [PR #65](https://github.com/pikkst/Eventnexus.eu/pull/65) against current main before completing ADM-007. Its last CI was cancelled; require passing schema and RLS verification in a clean database and tests that do not depend on production credentials.
+- [x] Verify [PR #65](https://github.com/pikkst/Eventnexus.eu/pull/65) against a clean test database without production credentials. The [main CI](https://github.com/pikkst/Eventnexus.eu/actions/runs/50513514459) applied the migrations and ran the admin schema and role checks. This does not confirm a production migration.
 - [ ] Continue ADM-004 to ADM-006 and ADM-008 once the admin schema and role checks are green. An admin sign-in screen is not evidence that the project board exists.
 
 ## Phase 0 - Foundation

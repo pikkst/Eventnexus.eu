@@ -1,13 +1,17 @@
 import { expect, test } from '@playwright/test';
+import { readLeadInbox } from '../../src/lib/admin/lead-inbox';
 import { POST } from '../../src/pages/api/submit-lead';
 
 type Scenario = 'stored' | 'database-error' | 'email-rejected';
 const FICTITIOUS_EMAIL = 'synthetic.lead@example.test';
+const LEAD_ID = 'c5b29f09-13b1-4f3e-b13b-a34333f057ed';
+const CREATED_AT = '2026-12-19T13:00:00Z';
 const PRIVATE_DETAIL = 'synthetic detail that must not appear in logs';
 
 async function runSubmission(scenario: Scenario) {
   const calls: string[] = [];
   const logs: string[] = [];
+  const storedLeads = new Map<string, Record<string, unknown>>();
   const env = {
     SUPABASE_URL: 'https://lead-db.example.test',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-key-do-not-use',
@@ -43,6 +47,17 @@ async function runSubmission(scenario: Scenario) {
       url.pathname === '/rest/v1/project_leads'
     ) {
       if (method === 'GET') {
+        if (url.searchParams.has('id')) {
+          calls.push('admin inbox read');
+          expect(url.searchParams.get('select')).toBe(
+            'id,created_at,status,project_title'
+          );
+          expect(url.searchParams.get('limit')).toBe('1');
+          const filter = url.searchParams.get('id') ?? '';
+          expect(filter).toBe(`eq.${LEAD_ID}`);
+          const lead = storedLeads.get(filter.slice(3));
+          return Response.json(lead ? [lead] : []);
+        }
         calls.push('duplicate check');
         return Response.json([]);
       }
@@ -60,7 +75,12 @@ async function runSubmission(scenario: Scenario) {
           status: 'new',
           idea_description: expect.stringContaining(PRIVATE_DETAIL),
         });
-        return Response.json({ id: 'synthetic-lead-id' }, { status: 201 });
+        storedLeads.set(LEAD_ID, {
+          ...body,
+          id: LEAD_ID,
+          created_at: CREATED_AT,
+        });
+        return Response.json({ id: LEAD_ID }, { status: 201 });
       }
     }
 
@@ -72,7 +92,8 @@ async function runSubmission(scenario: Scenario) {
       calls.push('notification');
       const body = JSON.parse(String(init?.body));
       expect(body.to).toEqual(['recipient@example.test']);
-      expect(body.html).toContain('synthetic-lead-id');
+      expect(storedLeads.has(LEAD_ID)).toBe(true);
+      expect(body.html).toContain(LEAD_ID);
       if (scenario === 'email-rejected') {
         return Response.json(
           { name: 'validation_error', message: PRIVATE_DETAIL },
@@ -99,9 +120,18 @@ async function runSubmission(scenario: Scenario) {
     });
 
     const response = await POST({ request: req } as Parameters<typeof POST>[0]);
+    const body = await response.json();
+    const inbox =
+      body.ok === true
+        ? await readLeadInbox(
+            { role: 'admin', user: { id: 'synthetic-admin' } },
+            body.id
+          )
+        : null;
     return {
       response,
-      body: await response.json(),
+      body,
+      inbox,
       calls,
       logs: logs.join('\n'),
     };
@@ -134,11 +164,29 @@ test('storage failure returns a safe reference and never attempts a notification
 });
 
 for (const scenario of ['stored', 'email-rejected'] as const) {
-  test(`lead remains saved when the notification is ${scenario === 'stored' ? 'accepted' : 'rejected'}`, async () => {
-    const { response, body, calls, logs } = await runSubmission(scenario);
+  test(`the saved lead is visible to an admin when notification is ${scenario === 'stored' ? 'accepted' : 'rejected'}`, async () => {
+    const { response, body, inbox, calls, logs } =
+      await runSubmission(scenario);
     expect(response.status).toBe(200);
-    expect(body).toEqual({ ok: true, id: 'synthetic-lead-id' });
-    expect(calls).toEqual(['duplicate check', 'lead insert', 'notification']);
+    expect(body).toEqual({ ok: true, id: LEAD_ID });
+    expect(inbox).toEqual({
+      kind: 'ok',
+      reference: LEAD_ID,
+      leads: [
+        {
+          id: LEAD_ID,
+          created_at: CREATED_AT,
+          status: 'new',
+          project_title: expect.any(String),
+        },
+      ],
+    });
+    expect(calls).toEqual([
+      'duplicate check',
+      'lead insert',
+      'notification',
+      'admin inbox read',
+    ]);
     expect(logs).toContain(String(response.headers.get('X-Request-ID')));
     expect(logs).toContain('Lead submission successful');
     if (scenario === 'email-rejected') {
