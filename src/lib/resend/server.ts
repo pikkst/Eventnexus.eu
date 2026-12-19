@@ -71,17 +71,16 @@ export async function sendLeadNotificationEmail(lead: {
     ${lead.createdAt ? `<p><strong>Submitted at:</strong> ${escapeHtml(lead.createdAt)}</p>` : ''}
   `;
 
-  try {
-    const result = await resend.emails.send({
-      from: fromEmail,
-      to: [toEmail],
-      subject: `New project request: ${escapeHtml(lead.projectTitle || lead.projectType)}`,
-      html,
-    });
+  const result = await resend.emails.send({
+    from: fromEmail,
+    to: [toEmail],
+    subject: `New project request: ${escapeHtml(lead.projectTitle || lead.projectType)}`,
+    html,
+  });
 
-    return { success: true, id: result.data?.id };
-  } catch (error) {
-    console.error('Failed to send lead notification email:', error);
-    throw error;
+  if (result.error || !result.data?.id) {
+    throw new Error('Lead notification not accepted');
   }
+
+  return { success: true, id: result.data.id };
 }
