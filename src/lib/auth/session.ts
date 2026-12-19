@@ -31,31 +31,37 @@ function parseCookies(cookieHeader: string | null): Record<string, string> {
   return cookies;
 }
 
-function createAuthClient(): SupabaseClient {
-  const url = process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL || '';
-  const key = process.env.PUBLIC_SUPABASE_ANON_KEY || '';
+export function getAdminAuthConfig() {
+  const url = process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.PUBLIC_SUPABASE_ANON_KEY;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !anonKey || !serviceRoleKey) return null;
+  try {
+    const { protocol } = new URL(url);
+    if (protocol !== 'https:' && protocol !== 'http:') return null;
+  } catch {
+    return null;
+  }
+  return { url, anonKey, serviceRoleKey };
+}
+
+function createAdminClient(url: string, key: string): SupabaseClient {
   return createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }
 
-function createAdminDataClient(): SupabaseClient {
-  const url = process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL || '';
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  return createClient(url, key, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-}
-
-async function verifyAdminRole(userId: string): Promise<boolean> {
-  const adminClient = createAdminDataClient();
-  const { data: profile } = await adminClient
+async function verifyAdminRole(
+  adminClient: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  const { data: profile, error } = await adminClient
     .from('profiles')
     .select('role')
     .eq('id', userId)
     .single();
 
-  return profile?.role === 'admin';
+  return !error && profile?.role === 'admin';
 }
 
 export async function getAdminSession(
@@ -65,7 +71,27 @@ export async function getAdminSession(
   const accessToken = cookies['sb-access-token'];
   const refreshToken = cookies['sb-refresh-token'];
 
-  const authClient = createAuthClient();
+  if (!accessToken && !refreshToken) {
+    return { session: null, status: 'unauthenticated' };
+  }
+
+  const config = getAdminAuthConfig();
+  if (!config) return { session: null, status: 'unauthenticated' };
+
+  try {
+    return await resolveAdminSession(config, accessToken, refreshToken);
+  } catch {
+    return { session: null, status: 'unauthenticated' };
+  }
+}
+
+async function resolveAdminSession(
+  config: NonNullable<ReturnType<typeof getAdminAuthConfig>>,
+  accessToken: string | undefined,
+  refreshToken: string | undefined
+): Promise<AdminSessionResult> {
+  const authClient = createAdminClient(config.url, config.anonKey);
+  const adminClient = createAdminClient(config.url, config.serviceRoleKey);
 
   if (!accessToken) {
     if (!refreshToken) {
@@ -79,7 +105,7 @@ export async function getAdminSession(
       return { session: null, status: 'unauthenticated' };
     }
 
-    const isAdmin = await verifyAdminRole(refreshData.user.id);
+    const isAdmin = await verifyAdminRole(adminClient, refreshData.user.id);
     if (!isAdmin) {
       return { session: null, status: 'authenticated' };
     }
@@ -118,7 +144,7 @@ export async function getAdminSession(
       return { session: null, status: 'unauthenticated' };
     }
 
-    const isAdmin = await verifyAdminRole(refreshData.user.id);
+    const isAdmin = await verifyAdminRole(adminClient, refreshData.user.id);
     if (!isAdmin) {
       return { session: null, status: 'authenticated' };
     }
@@ -140,7 +166,7 @@ export async function getAdminSession(
     };
   }
 
-  const isAdmin = await verifyAdminRole(user.id);
+  const isAdmin = await verifyAdminRole(adminClient, user.id);
   if (!isAdmin) {
     return { session: null, status: 'authenticated' };
   }
