@@ -373,6 +373,8 @@ Implement the admin project board view with server-side data fetching, filters, 
 **RT:**
 **QA:** No admin project board or admin project API exists in `main` as of the 2026-08-12 audit.
 
+**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. Production projects and project_messages tables were absent on 20 Dec 2026; verify and approve ADM-007 migrations separately before rollout. Test only with isolated fixtures until that gate is met.
+
 - [ ] Task ID: ADM-004
 
 ---

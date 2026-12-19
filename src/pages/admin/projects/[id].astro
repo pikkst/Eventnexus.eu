@@ -1,0 +1,73 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import {
+  boardLabel,
+  readProjectSummary,
+} from '../../../lib/admin/project-board';
+import type { AdminSession } from '../../../lib/auth/session';
+
+export const prerender = false;
+const { admin } = Astro.locals as { admin?: AdminSession };
+const result = await readProjectSummary(admin, Astro.params.id);
+if (result.kind === 'forbidden')
+  return new Response(null, {
+    status: 302,
+    headers: { Location: '/admin/login', 'Cache-Control': 'no-store' },
+  });
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+if (result.kind === 'not_found') Astro.response.status = 404;
+if (result.kind === 'unavailable') Astro.response.status = 503;
+const row = result.kind === 'ok' ? result.row : null;
+---
+
+<BaseLayout
+  title="Project summary"
+  description="Admin project summary"
+  locale="en"
+>
+  <section class="mx-auto max-w-3xl px-5 py-10">
+    <a class="text-primary underline" href="/admin">Back to projects</a>
+    {
+      row ? (
+        <>
+          <h1 class="mt-4 break-words text-3xl font-semibold">
+            {row.title || 'Untitled project'}
+          </h1>
+          <dl class="mt-6 grid gap-4 rounded border border-slate-200 p-5 sm:grid-cols-2">
+            {Object.entries({
+              Lead: row.leadName || 'Not linked',
+              Status: boardLabel('status', row.status),
+              Type: boardLabel('type', row.type),
+              Timeline: boardLabel('timeline', row.timeline),
+              Budget: boardLabel('budget', row.budget),
+            }).map(([label, value]) => (
+              <div class="min-w-0">
+                <dt class="font-semibold">{label}</dt>
+                <dd class="break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {row.leadId && (
+            <a
+              class="mt-5 inline-block text-primary underline"
+              href={`/admin/leads/${row.leadId}`}
+            >
+              Open original inquiry
+            </a>
+          )}
+        </>
+      ) : (
+        <>
+          <h1 class="mt-4 text-3xl font-semibold">Project summary</h1>
+          <p role="alert" class="mt-4">
+            {result.kind === 'not_found'
+              ? 'Project not found.'
+              : 'The project could not be loaded.'}
+          </p>
+        </>
+      )
+    }
+  </section>
+</BaseLayout>
