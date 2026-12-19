@@ -373,7 +373,7 @@ Implement the admin project board view with server-side data fetching, filters, 
 **RT:**
 **QA:** No admin project board or admin project API exists in `main` as of the 2026-08-12 audit.
 
-**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. Production projects and project_messages tables were absent on 20 Dec 2026; verify and approve ADM-007 migrations separately before rollout. Test only with isolated fixtures until that gate is met.
+**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. The ADM-007 production schema gate passed on 20 Dec 2026. Project board CI and post-merge production validation remain open.
 
 - [ ] Task ID: ADM-004
 
@@ -478,6 +478,8 @@ Create the `projects` and `project_messages` tables and apply RLS policies so th
 
 **RT:**
 **QA:** No `projects` or `project_messages` migration exists in `main` as of the 2026-08-12 audit.
+
+**Production schema evidence (20 Dec 2026):** The four versioned project migrations were applied together. Both empty project tables have RLS enabled, public application roles have no data privileges, and the server role retains access. The existing intake record remained unchanged. ADM-007 stays open until the admin application routes are verified in production.
 
 - [ ] Task ID: ADM-007
 
