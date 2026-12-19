@@ -7,8 +7,12 @@ This document defines the planning scope for Phase 4A admin operations, covering
 The public admin login form does not need a Supabase client just to render.
 An unauthenticated request to `/admin` redirects to `/admin/login`. A submitted
 form or JSON request requires Supabase Auth and a server-verified admin profile
-before cookies are issued. The minimal protected landing page does not display
-project data; ADM-004 and the schema work in PR #65 are still required.
+before cookies are issued. The protected landing links to the read-only inquiry inbox, the first part of
+ADM-004. It reads `project_leads` directly so an inquiry does not depend on
+email delivery or conversion to a project. The inbox displays only the 25 most
+recent titles, times, states and references; a request can also be found by ID.
+It does not display contact details or message bodies, convert leads, or send
+notifications. The full project board and lifecycle remain separate work.
 
 Verify the production Supabase configuration and an authorized admin account
 before marking the live sign-in or intake workflow complete.
