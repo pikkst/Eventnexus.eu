@@ -476,6 +476,10 @@ Create the `projects` and `project_messages` tables and apply RLS policies so th
 
 - [ ] Task ID: ADM-007
 
+> PR #65 is scoped to the project and project-message schema, database role grants,
+> and clean-database verification. The API routes, project board, status transitions,
+> and client messaging remain separate, and no production migration is implied.
+
 ---
 
 ### ADM-008: Add smoke tests for admin access and status transitions
