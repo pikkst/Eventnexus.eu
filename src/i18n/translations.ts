@@ -701,9 +701,9 @@ export const translations: Record<Language, TranslationKeys> = {
         description1:
           'Eventnexus is shaped by hands-on experience with TypeScript-based web platforms, AI-assisted tools, automation concepts, data products, and service-platform experiments.',
         description2:
-          'The following portfolio candidates demonstrate the kinds of products and workflows Eventnexus can help build.',
+          'Explore published products and earlier projects that show what Eventnexus can build.',
       },
-      categoriesTitle: 'Portfolio candidates',
+      categoriesTitle: 'Portfolio',
       categories: [
         {
           title: 'Web Platforms And SaaS-Style Products',
@@ -1216,9 +1216,9 @@ export const translations: Record<Language, TranslationKeys> = {
         description1:
           'Eventnexus формируется практическим опытом работы с веб-платформами на TypeScript, AI-инструментами, концепциями автоматизации, данными и экспериментами с сервисными платформами.',
         description2:
-          'Следующие кандидаты в портфолио демонстрируют типы продуктов и рабочих процессов, в создании которых Eventnexus может помочь.',
+          'Посмотрите запущенные сервисы и предыдущие проекты Eventnexus.',
       },
-      categoriesTitle: 'Кандидаты в портфолио',
+      categoriesTitle: 'Портфолио',
       categories: [],
       nextSectionTitle: 'Что это значит для вашего проекта',
       nextSectionDescription1:
@@ -1684,9 +1684,9 @@ export const translations: Record<Language, TranslationKeys> = {
         description1:
           'Eventnexus wird durch praktische Erfahrung mit TypeScript-basierten Webplattformen, KI-gestützten Tools, Automatisierungskonzepten, Datenprodukten und Service-Plattform-Experimenten geformt.',
         description2:
-          'Die folgenden Portfoliokandidaten zeigen die Arten von Produkten und Workflows, bei deren Erstellung Eventnexus helfen kann.',
+          'Entdecken Sie veröffentlichte Produkte und frühere Projekte von Eventnexus.',
       },
-      categoriesTitle: 'Portfoliokandidaten',
+      categoriesTitle: 'Portfolio',
       categories: [],
       nextSectionTitle: 'Was das für Ihr Projekt bedeutet',
       nextSectionDescription1:
@@ -2145,9 +2145,9 @@ export const translations: Record<Language, TranslationKeys> = {
         description1:
           'Eventnexus on muodostunut käytännön kokemuksesta TypeScript-pohjaisten verkkoportaalien, AI-työkalujen, automaatiokonseptien, datatuotteiden ja palvelualustakokeilujen kanssa.',
         description2:
-          'Seuraavat salkkuehdokkaat osoittavat, millaisia tuotteita ja työnkulkuja Eventnexus voi auttaa rakentamaan.',
+          'Tutustu Eventnexuksen julkaisemiin palveluihin ja aiempiin projekteihin.',
       },
-      categoriesTitle: 'Salkkukandidaatit',
+      categoriesTitle: 'Projektit',
       categories: [],
       nextSectionTitle: 'Mitä tämä tarkoittaa projektillesi',
       nextSectionDescription1:
@@ -2598,9 +2598,9 @@ export const translations: Record<Language, TranslationKeys> = {
         description1:
           'Eventnexus on kujunenud TypeScript-põhiste veebiplatvormide, AI-vahendite, automatiseerimiskontseptsioonide, andmetoodete ja teenuseplatvormi katsete praktilisel kogemusel.',
         description2:
-          'Järgmised portfoolio kandidaadid näitavad, milliseid tooteid ja töövooge Eventnexus võib aidata ehitada.',
+          'Tutvu EventNexuse avalike veebiteenuste ja varasemate projektidega.',
       },
-      categoriesTitle: 'Portfoolio kandidaadid',
+      categoriesTitle: 'Projektid',
       categories: [],
       nextSectionTitle: 'Mida see tähendab teie projekti jaoks',
       nextSectionDescription1:

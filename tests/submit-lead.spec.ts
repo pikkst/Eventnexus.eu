@@ -1,27 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { checkSupabaseConnectivity } from './supabase-helper';
-
-const supabaseUrl = process.env.SUPABASE_URL || 'http://localhost:54340';
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-const anonKey = process.env.PUBLIC_SUPABASE_ANON_KEY || '';
-
-let supabaseAvailable = false;
-
-test.beforeAll(async () => {
-  supabaseAvailable = await checkSupabaseConnectivity(
-    supabaseUrl,
-    serviceRoleKey,
-    anonKey,
-    process.env.CI === 'true'
-  );
-});
 
 test.beforeEach(async ({ page }) => {
-  if (!supabaseAvailable) {
-    test.skip(true, 'Supabase is not reachable');
-    return;
-  }
-
   await page.request.post('/api/test/reset-rate-limit', {
     headers: { Origin: 'http://127.0.0.1:4321' },
   });
@@ -29,19 +8,19 @@ test.beforeEach(async ({ page }) => {
 
 const locales = ['en', 'ru', 'de', 'fi', 'et'];
 
-async function fillStep1(page: Playwright.Page, email = 'test@example.com') {
+async function fillStep1(page: Playwright.Page) {
   await page.fill('input[name="fullName"]', 'Test User');
-  await page.fill('input[name="email"]', email);
+  await page.fill('input[name="email"]', 'test@example.com');
   await page.fill('input[name="phone"]', '123456789');
   await page.fill('input[name="company"]', 'Test Co');
   await page.fill('input[name="region"]', 'EE');
 }
 
-async function fillStep2(page: Playwright.Page, projectTitle = 'Test Project') {
+async function fillStep2(page: Playwright.Page) {
   await page
     .locator('select[name="projectType"]')
     .selectOption('company_website');
-  await page.fill('input[name="projectTitle"]', projectTitle);
+  await page.fill('input[name="projectTitle"]', 'Test Project');
 }
 
 async function fillStep3(page: Playwright.Page) {
@@ -68,15 +47,11 @@ async function clickNext(page: Playwright.Page) {
   await page.click('#next-btn');
 }
 
-async function navigateToSubmit(
-  page: Playwright.Page,
-  email = 'test@example.com',
-  projectTitle = 'Test Project'
-) {
-  await fillStep1(page, email);
+async function navigateToSubmit(page: Playwright.Page) {
+  await fillStep1(page);
   await clickNext(page);
 
-  await fillStep2(page, projectTitle);
+  await fillStep2(page);
   await clickNext(page);
 
   await fillStep3(page);
@@ -105,14 +80,9 @@ for (const locale of locales) {
   test(`submit-lead: form validation and submission works in ${locale}`, async ({
     page,
   }) => {
-    const unique = Date.now();
     await page.goto(`/${locale}/contact`);
 
-    await navigateToSubmit(
-      page,
-      `test-${locale}-${unique}@example.com`,
-      `Test Project ${unique}`
-    );
+    await navigateToSubmit(page);
     await setFormLoadedAtToPast(page);
 
     await page.evaluate(() => {
@@ -134,12 +104,11 @@ test('submit-lead: contact-only submission works in all locales', async ({
   page,
 }) => {
   for (const locale of locales) {
-    const unique = Date.now();
     await page.goto(`/${locale}/contact`);
     await page.click('#toggle-contact-only');
 
     await page.fill('#contactName', 'John Doe');
-    await page.fill('#contactEmail', `john-${locale}-${unique}@example.com`);
+    await page.fill('#contactEmail', 'john@example.com');
     await page.fill(
       '#contactMessage',
       'This is a test contact message that meets the minimum length requirement.'

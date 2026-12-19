@@ -8,7 +8,16 @@ The website should show that Eventnexus is not only a concept. It should point t
 
 Proof points should be used honestly. If a project is public on GitHub but not polished as a public case study yet, describe it as a portfolio candidate or technical example rather than a finished client case study.
 
-## Primary Proof Point
+## Published Product: Krunditark
+
+[Krunditark](https://krunditark.ee/) is an EventNexus OÜ product that brings maps,
+official cadastral data, and land-use restrictions together for people checking
+property in Estonia before buying or planning construction. It is featured on
+the homepage and work page in all supported languages. The public portfolio
+description does not promise a building right or claim that all restrictions
+are known.
+
+## Initial Proof Point
 
 ### Rootwise
 
