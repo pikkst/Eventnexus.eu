@@ -953,6 +953,13 @@ const turnstileSiteKey = process.env.PUBLIC_TURNSTILE_SITE_KEY || '';
   const translationsObj = JSON.parse(translationsJson || '{}');
   const options = translationsObj.contact.options;
 
+  const submissionError = (response, result) => {
+    const fallback = translationsObj.common.submissionFailed;
+    if (response.status < 500) return result?.error || fallback;
+    const requestId = response.headers.get('X-Request-ID');
+    return requestId ? `${fallback} (${requestId})` : fallback;
+  };
+
   const reviewLabels = {
     fullName: translationsObj.contact.review.fullName,
     email: translationsObj.contact.review.email,
@@ -1300,16 +1307,17 @@ const turnstileSiteKey = process.env.PUBLIC_TURNSTILE_SITE_KEY || '';
         method: 'POST',
         body: new FormData(form),
       });
-      const result = await response.json();
-      if (!response.ok) {
-        if (result.fields) showFieldErrors(form, result.fields);
-        throw new Error(result.error || 'Submission failed');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.ok !== true) {
+        if (result?.fields) showFieldErrors(form, result.fields);
+        alert(submissionError(response, result));
+        return;
       }
       form.classList.add('hidden');
       contactOnlyPath.classList.add('hidden');
       success.classList.remove('hidden');
-    } catch (err) {
-      alert(err.message || 'Something went wrong. Please try again.');
+    } catch {
+      alert(translationsObj.common.submissionFailed);
     } finally {
       submitBtn.disabled = false;
       nextBtn.disabled = false;
@@ -1394,15 +1402,16 @@ const turnstileSiteKey = process.env.PUBLIC_TURNSTILE_SITE_KEY || '';
         method: 'POST',
         body: formData,
       });
-      const result = await response.json();
-      if (!response.ok) {
-        if (result.fields) showContactErrors(result.fields);
-        throw new Error(result.error || 'Submission failed');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result?.ok !== true) {
+        if (result?.fields) showContactErrors(result.fields);
+        alert(submissionError(response, result));
+        return;
       }
       contactForm.classList.add('hidden');
       if (success) success.classList.remove('hidden');
-    } catch (err) {
-      alert(err.message || 'Something went wrong. Please try again.');
+    } catch {
+      alert(translationsObj.common.submissionFailed);
     } finally {
       sendContactBtn.disabled = false;
     }

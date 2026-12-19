@@ -47,6 +47,14 @@ This status was audited against the actual `main` branch implementation, version
 
 - `project-memory.md` maintenance remains an ongoing project hygiene task and should stay unchecked.
 
+## Continuation Review - 2026-12-19
+
+- [x] Implement the public intake error and request-reference contract ([#48](https://github.com/pikkst/Eventnexus.eu/issues/48)). Preserve a saved request if the notification fails.
+- [ ] Verify the production intake end to end using one marked test request and an authorized recipient: Confirm the saved row using its ID, an admin reads that same request, and the notification reaches the controlled mailbox. A provider acceptance or an API success toast alone does not confirm delivery. Do not copy real customer data into the evidence.
+- [ ] Finish ADM-003 verification: Main already has session helpers, middleware, and login/logout/me endpoints. Confirm role and redirect coverage using isolated non-admin and admin fixtures; keep the checkbox open until the operational gate is verified.
+- [ ] Review [PR #65](https://github.com/pikkst/Eventnexus.eu/pull/65) against current main before completing ADM-007. Its last CI was cancelled; require passing schema and RLS verification in a clean database and tests that do not depend on production credentials.
+- [ ] Continue ADM-004 to ADM-006 and ADM-008 once the admin schema and role checks are green. An admin sign-in screen is not evidence that the project board exists.
+
 ## Phase 0 - Foundation
 
 - [x] Capture initial project context in `info.txt`.
@@ -325,7 +333,7 @@ Add server-side auth helpers and Astro middleware to protect `/admin/*` routes u
 **EST:** 5 SP
 
 **RT:**
-**QA:** No matching admin auth middleware/routes exist in `main` as of the 2026-08-12 audit.
+**QA:** Main now has middleware and the login/logout/me endpoints; role boundaries and redirects still need to be verified against ADM-003 acceptance criteria.
 
 - [ ] Task ID: ADM-003
 
@@ -548,7 +556,7 @@ Add automated smoke tests covering admin login protection, invalid status transi
 ## Immediate Next Steps
 
 1. Finish and verify the operational part of ADM-002 in the live Supabase project: Auth provider settings, public sign-up policy, initial admin account, and linked `profiles.role = 'admin'` row.
-2. Implement ADM-003 server-side admin authentication helpers, middleware, login/logout/me endpoints, and protected `/admin/*` behavior.
+2. Verify the existing ADM-003 authentication helpers, middleware, login/logout/me endpoints, and protected `/admin/*` behavior.
 3. Implement ADM-007 before the admin project UI so the canonical `projects` and `project_messages` schema, migrations, RLS, and service-role access model exist first.
 4. Implement ADM-004 project board using the protected server-side API.
 5. Implement ADM-005 project detail, lifecycle transitions, and transition audit metadata.
