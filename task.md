@@ -336,7 +336,7 @@ Add server-side auth helpers and Astro middleware to protect `/admin/*` routes u
 **EST:** 5 SP
 
 **RT:**
-**QA:** Main now has middleware and the login/logout/me endpoints; role boundaries and redirects still need to be verified against ADM-003 acceptance criteria.
+**QA:** Isolated access tests cover role and redirect boundaries. Production admin access passed; production non-admin access and the new response headers still need verification.
 
 - [ ] Task ID: ADM-003
 
