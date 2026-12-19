@@ -53,7 +53,7 @@ This status was audited against the actual `main` branch implementation, version
 
 - [x] Implement the public intake error and request-reference contract ([#48](https://github.com/pikkst/Eventnexus.eu/issues/48)). Preserve a saved request if the notification fails.
 - [x] Verify production intake end to end (20 Dec 2026): One marked test request was accepted by the form, saved as a new lead, visible by the same ID in the signed-in inbox, and delivered to the authorized Gmail inbox through Resend. No live customer information is recorded here.
-- [ ] Ship a read-only inquiry detail view: Open an inquiry from its title and show submitted contact, brief, budget and timeline to admins only. Keep the list free of contact data. The implementation passes local desktop, 390px mobile and access checks with synthetic data; close only after merge and production verification using the existing marked lead.
+- [x] Ship a read-only inquiry detail view ([PR #71](https://github.com/pikkst/Eventnexus.eu/pull/71)). Verified in production on 20 Dec 2026 using the existing marked lead: its title opened the matching detail view with the project brief, budget and timeline. No test submission or notification was repeated.
 - [ ] Finish ADM-003 verification: Main already has session helpers, middleware, and login/logout/me endpoints. Confirm role and redirect coverage using isolated non-admin and admin fixtures; keep the checkbox open until the operational gate is verified.
 - [x] Verify [PR #65](https://github.com/pikkst/Eventnexus.eu/pull/65) against a clean test database without production credentials. The [main CI](https://github.com/pikkst/Eventnexus.eu/actions/runs/50513514459) applied the migrations and ran the admin schema and role checks. This does not confirm a production migration.
 - [ ] Continue ADM-004 to ADM-006 and ADM-008 once the admin schema and role checks are green. An admin sign-in screen is not evidence that the project board exists.
@@ -336,7 +336,7 @@ Add server-side auth helpers and Astro middleware to protect `/admin/*` routes u
 **EST:** 5 SP
 
 **RT:**
-**QA:** Main now has middleware and the login/logout/me endpoints; role boundaries and redirects still need to be verified against ADM-003 acceptance criteria.
+**QA:** Isolated access tests cover role and redirect boundaries. Production admin access passed; production non-admin access and the new response headers still need verification.
 
 - [ ] Task ID: ADM-003
 
