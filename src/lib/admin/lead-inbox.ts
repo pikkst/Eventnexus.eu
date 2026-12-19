@@ -75,3 +75,103 @@ export async function readLeadInbox(
     return { kind: 'unavailable' };
   }
 }
+
+const DETAIL_TEXT_FIELDS = [
+  'full_name',
+  'email',
+  'phone_or_channel',
+  'company_name',
+  'region',
+  'project_type',
+  'idea_description',
+  'target_users',
+  'problem_to_solve',
+  'desired_outcome',
+  'timeline',
+  'budget_range',
+  'project_status',
+  'extra_notes',
+] as const;
+const DETAIL_LIST_FIELDS = [
+  'required_features',
+  'technical_needs',
+  'integrations',
+] as const;
+const DETAIL_COLUMNS = [
+  INBOX_COLUMNS,
+  ...DETAIL_TEXT_FIELDS,
+  ...DETAIL_LIST_FIELDS,
+].join(',');
+
+type DetailLead = InboxLead &
+  Record<(typeof DETAIL_TEXT_FIELDS)[number], string | null> &
+  Record<(typeof DETAIL_LIST_FIELDS)[number], string[]>;
+
+type DetailResult =
+  | { kind: 'ok'; lead: DetailLead }
+  | { kind: 'forbidden' | 'invalid_reference' | 'not_found' | 'unavailable' };
+
+/** Read one matching inquiry, never add contact fields to the inbox list. */
+export async function readLeadDetail(
+  admin: AdminSession | null | undefined,
+  rawReference: string | undefined
+): Promise<DetailResult> {
+  if (admin?.role !== 'admin' || !admin.user?.id) return { kind: 'forbidden' };
+  const id = rawReference?.trim().toLowerCase();
+  if (!id || !UUID.test(id)) return { kind: 'invalid_reference' };
+  if (process.env.SUPABASE_MOCK_MODE === 'true') return { kind: 'unavailable' };
+
+  try {
+    const { data, error } = await getSupabaseServerClient()
+      .from('project_leads')
+      .select(DETAIL_COLUMNS)
+      .eq('id', id)
+      .limit(1);
+    if (error || !Array.isArray(data)) return { kind: 'unavailable' };
+    if (data.length === 0) return { kind: 'not_found' };
+    const [row]: unknown[] = data;
+    if (data.length !== 1 || !isInboxLead(row) || row.id.toLowerCase() !== id) {
+      return { kind: 'unavailable' };
+    }
+
+    const fields = row as unknown as Record<string, unknown>;
+    const textEntries = DETAIL_TEXT_FIELDS.map(
+      (key) => [key, fields[key]] as const
+    );
+    const listEntries = DETAIL_LIST_FIELDS.map(
+      (key) => [key, fields[key]] as const
+    );
+    if (
+      textEntries.some(
+        ([, value]) => value !== null && typeof value !== 'string'
+      ) ||
+      listEntries.some(
+        ([, value]) =>
+          value !== null &&
+          (!Array.isArray(value) ||
+            !value.every((item) => typeof item === 'string'))
+      )
+    )
+      return { kind: 'unavailable' };
+
+    const { created_at, status, project_title } = row;
+    return {
+      kind: 'ok',
+      lead: {
+        id,
+        created_at,
+        status,
+        project_title,
+        ...(Object.fromEntries(textEntries) as Record<
+          (typeof DETAIL_TEXT_FIELDS)[number],
+          string | null
+        >),
+        ...(Object.fromEntries(
+          listEntries.map(([key, value]) => [key, value ?? []])
+        ) as Record<(typeof DETAIL_LIST_FIELDS)[number], string[]>),
+      },
+    };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}

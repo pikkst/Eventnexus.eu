@@ -11,6 +11,7 @@ const {
   currentPath: _currentPath = '/',
   locale = 'en',
 } = Astro.props;
+const isAdminPage = /^\/admin(?:\/|$)/.test(Astro.url.pathname);
 ---
 
 <!doctype html>
@@ -28,7 +29,14 @@ const {
       <slot />
     </main>
     <Footer locale={locale} />
-    <Analytics />
-    <PrivacyConsent locale={locale} privacyUrl={'/' + locale + '/privacy'} />
+    {!isAdminPage && <Analytics />}
+    {
+      !isAdminPage && (
+        <PrivacyConsent
+          locale={locale}
+          privacyUrl={'/' + locale + '/privacy'}
+        />
+      )
+    }
   </body>
 </html>
