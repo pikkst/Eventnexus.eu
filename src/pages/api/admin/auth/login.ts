@@ -1,68 +1,110 @@
 import type { APIRoute } from 'astro';
 import { createClient } from '@supabase/supabase-js';
 import { cookieOptions } from '../../../../lib/auth/cookies';
+import { getAdminAuthConfig } from '../../../../lib/auth/session';
 
 export const prerender = false;
 
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const body = await request.json().catch(() => null);
+type LoginError =
+  | 'invalid_request'
+  | 'invalid_credentials'
+  | 'forbidden'
+  | 'service_unavailable';
+
+function loginRedirect(error?: LoginError) {
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: error ? `/admin/login?error=${error}` : '/admin',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function readCredentials(request: Request) {
+  const contentType = request.headers
+    .get('content-type')
+    ?.split(';')[0]
+    ?.trim()
+    .toLowerCase();
+
+  let email: unknown;
+  let password: unknown;
+  try {
+    if (contentType === 'application/json') {
+      const body = await request.json();
+      email = body?.email;
+      password = body?.password;
+    } else if (contentType === 'application/x-www-form-urlencoded') {
+      const form = await request.formData();
+      email = form.get('email');
+      password = form.get('password');
+    }
+  } catch {
+    return null;
+  }
+
   if (
-    !body ||
-    typeof body.email !== 'string' ||
-    typeof body.password !== 'string'
+    typeof email !== 'string' ||
+    !email.trim() ||
+    typeof password !== 'string' ||
+    !password
   ) {
-    return Response.redirect('/admin/login?error=invalid_request', 303);
+    return null;
   }
 
-  const supabaseUrl =
-    process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL || '';
-  const supabaseAnonKey = process.env.PUBLIC_SUPABASE_ANON_KEY || '';
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  return { email: email.trim(), password };
+}
 
-  if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
-    return Response.redirect('/admin/login?error=service_unavailable', 303);
-  }
+export const POST: APIRoute = async ({ request, cookies }) => {
+  const credentials = await readCredentials(request);
+  if (!credentials) return loginRedirect('invalid_request');
 
-  const authClient = createClient(supabaseUrl, supabaseAnonKey, {
+  const config = getAdminAuthConfig();
+  if (!config) return loginRedirect('service_unavailable');
+
+  const clientOptions = {
     auth: { autoRefreshToken: false, persistSession: false },
-  });
+  };
 
-  const { data, error } = await authClient.auth.signInWithPassword({
-    email: body.email,
-    password: body.password,
-  });
+  try {
+    const authClient = createClient(config.url, config.anonKey, clientOptions);
+    const { data, error } =
+      await authClient.auth.signInWithPassword(credentials);
 
-  if (error || !data.user || !data.session) {
-    return Response.redirect('/admin/login?error=invalid_credentials', 303);
+    if (error?.status && error.status >= 500) {
+      return loginRedirect('service_unavailable');
+    }
+    if (error || !data.user || !data.session) {
+      return loginRedirect('invalid_credentials');
+    }
+
+    const adminClient = createClient(
+      config.url,
+      config.serviceRoleKey,
+      clientOptions
+    );
+    const { data: profile, error: profileError } = await adminClient
+      .from('profiles')
+      .select('role')
+      .eq('id', data.user.id)
+      .maybeSingle();
+
+    if (profileError) return loginRedirect('service_unavailable');
+    if (profile?.role !== 'admin') return loginRedirect('forbidden');
+
+    cookies.set('sb-access-token', data.session.access_token, {
+      ...cookieOptions,
+      maxAge: data.session.expires_in,
+    });
+
+    cookies.set('sb-refresh-token', data.session.refresh_token, {
+      ...cookieOptions,
+      maxAge: 60 * 60 * 24 * 30,
+    });
+
+    return loginRedirect();
+  } catch {
+    return loginRedirect('service_unavailable');
   }
-
-  const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { data: profile } = await adminClient
-    .from('profiles')
-    .select('role')
-    .eq('id', data.user.id)
-    .single();
-
-  if (!profile || profile.role !== 'admin') {
-    return Response.redirect('/admin/login?error=forbidden', 303);
-  }
-
-  const accessToken = data.session.access_token;
-  const refreshToken = data.session.refresh_token;
-  const expiresIn = data.session.expires_in;
-
-  cookies.set('sb-access-token', accessToken, {
-    ...cookieOptions,
-    maxAge: expiresIn,
-  });
-
-  cookies.set('sb-refresh-token', refreshToken, {
-    ...cookieOptions,
-    maxAge: 60 * 60 * 24 * 30,
-  });
-
-  return Response.redirect('/admin', 303);
 };

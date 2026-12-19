@@ -3,9 +3,9 @@ import { getAdminSession } from './lib/auth/session';
 import { cookieOptions } from './lib/auth/cookies';
 
 export const onRequest = defineMiddleware(async (context, next) => {
-  const path = context.url.pathname;
+  const path = context.url.pathname.replace(/\/+$/, '');
 
-  if (!path.startsWith('/admin')) {
+  if (path !== '/admin' && !path.startsWith('/admin/')) {
     return next();
   }
 
@@ -28,21 +28,36 @@ export const onRequest = defineMiddleware(async (context, next) => {
     );
   }
 
+  const redirect = (location: string) =>
+    new Response(null, {
+      status: 302,
+      headers: { Location: location, 'Cache-Control': 'no-store' },
+    });
+
+  const render = async () => {
+    const response = await next();
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  };
+
   if (result.status === 'admin') {
     if (isLoginPage) {
-      return context.redirect('/admin', 302);
+      return redirect('/admin');
     }
     (context.locals as Record<string, unknown>).admin = result.session;
-    return next();
+    return render();
   }
 
   if (result.status === 'authenticated') {
-    return new Response('Forbidden', { status: 403 });
+    return new Response('Forbidden', {
+      status: 403,
+      headers: { 'Cache-Control': 'no-store' },
+    });
   }
 
   if (isLoginPage) {
-    return next();
+    return render();
   }
 
-  return context.redirect('/admin/login', 302);
+  return redirect('/admin/login');
 });
