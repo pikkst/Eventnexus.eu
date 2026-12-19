@@ -223,45 +223,65 @@ const getFingerprint = (email: string, ip: string): string => {
 };
 
 export const POST: APIRoute = async ({ request }) => {
+  const requestId = crypto.randomUUID();
+  const respond = (
+    status: number,
+    body: Record<string, unknown>,
+    headers?: Record<string, string>
+  ) =>
+    Response.json(body, {
+      status,
+      headers: {
+        ...headers,
+        'Cache-Control': 'no-store',
+        'X-Request-ID': requestId,
+      },
+    });
+
+  const fail = (
+    status: number,
+    code: string,
+    error: string,
+    headers?: Record<string, string>
+  ) => {
+    logAbuseEvent(status >= 500 ? 'error' : 'warn', 'Lead submission failed', {
+      requestId,
+      code,
+      status,
+    });
+    return respond(status, { error, code, requestId }, headers);
+  };
+
   const supabaseUrl =
     process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL;
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!supabaseUrl || !supabaseServiceRoleKey) {
-    logAbuseEvent('error', 'Supabase environment variables missing');
-    return new Response(JSON.stringify({ error: 'Service unavailable' }), {
-      status: 503,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return fail(503, 'SERVICE_UNAVAILABLE', 'Service unavailable');
   }
 
   const contentLength = request.headers.get('content-length');
   if (contentLength && parseInt(contentLength, 10) > MAX_REQUEST_SIZE) {
-    logAbuseEvent('warn', 'Request body too large', {
-      contentLength,
-    });
-    return new Response(JSON.stringify({ error: 'Request too large' }), {
-      status: 413,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return fail(413, 'REQUEST_TOO_LARGE', 'Request too large');
   }
 
   try {
-    const body = await request.formData();
+    let body: FormData;
+    try {
+      body = await request.formData();
+    } catch {
+      return fail(400, 'INVALID_FORM_DATA', 'Invalid input');
+    }
 
     const turnstileToken = String(body.get('turnstileToken') || '');
     const turnstileResult = await verifyTurnstileToken(turnstileToken);
 
     if (turnstileResult.errorCodes?.includes('secret_key_missing')) {
-      logAbuseEvent('info', 'Turnstile not configured, skipping verification');
+      logAbuseEvent('info', 'Turnstile not configured, skipping verification', {
+        requestId,
+      });
     } else if (!turnstileResult.success) {
-      logAbuseEvent('warn', 'Turnstile verification failed', {
-        errorCodes: turnstileResult.errorCodes,
-      });
-      return new Response(JSON.stringify({ error: 'Verification failed' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return fail(400, 'VERIFICATION_FAILED', 'Verification failed');
     }
 
     const ip = getClientIp(request);
@@ -270,46 +290,23 @@ export const POST: APIRoute = async ({ request }) => {
 
     const rateLimitResult = rateLimit(`lead:${ip}:${fingerprint}`);
     if (!rateLimitResult.allowed) {
-      logAbuseEvent('warn', 'Rate limit exceeded', {
-        ip,
-        fingerprint,
-        remaining: rateLimitResult.remaining,
-      });
-      return new Response(JSON.stringify({ error: 'Too many requests' }), {
-        status: 429,
-        headers: {
-          'Content-Type': 'application/json',
-          'Retry-After': String(
-            Math.ceil((rateLimitResult.resetAt - Date.now()) / 1000)
-          ),
-        },
+      return fail(429, 'RATE_LIMITED', 'Too many requests', {
+        'Retry-After': String(
+          Math.ceil((rateLimitResult.resetAt - Date.now()) / 1000)
+        ),
       });
     }
 
     const honeypotValue = String(body.get('website') || '');
     const honeypotResult = checkHoneypot(honeypotValue);
     if (!honeypotResult.passed) {
-      logAbuseEvent('warn', 'Honeypot triggered', {
-        ip,
-        reason: honeypotResult.reason,
-      });
-      return new Response(JSON.stringify({ error: 'Submission rejected' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return fail(400, 'SUBMISSION_REJECTED', 'Submission rejected');
     }
 
     const formLoadedAt = String(body.get('formLoadedAt') || '');
     const timingResult = checkMinimumCompletionTime(formLoadedAt);
     if (!timingResult.passed) {
-      logAbuseEvent('warn', 'Minimum completion time not met', {
-        ip,
-        reason: timingResult.reason,
-      });
-      return new Response(JSON.stringify({ error: 'Submission rejected' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return fail(400, 'SUBMISSION_REJECTED', 'Submission rejected');
     }
 
     const fields: FieldValues = {
@@ -370,26 +367,8 @@ export const POST: APIRoute = async ({ request }) => {
       ...integrationsValidation.errors,
     ];
 
-    if (arrayErrors.length > 0) {
-      logAbuseEvent('warn', 'Array field validation failed', {
-        ip,
-        errors: arrayErrors,
-      });
-      return new Response(JSON.stringify({ error: 'Invalid input' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    if (!validateFields(fields)) {
-      logAbuseEvent('warn', 'Field validation failed', {
-        ip,
-        email,
-      });
-      return new Response(JSON.stringify({ error: 'Invalid input' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    if (arrayErrors.length > 0 || !validateFields(fields)) {
+      return fail(400, 'INVALID_INPUT', 'Invalid input');
     }
 
     const duplicateResult = await checkDuplicateSubmission(
@@ -397,15 +376,7 @@ export const POST: APIRoute = async ({ request }) => {
       fields.projectTitle
     );
     if (duplicateResult.isDuplicate) {
-      logAbuseEvent('warn', 'Duplicate submission detected', {
-        ip,
-        email,
-        projectTitle: fields.projectTitle,
-      });
-      return new Response(JSON.stringify({ error: 'Submission rejected' }), {
-        status: 409,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return fail(409, 'SUBMISSION_REJECTED', 'Submission rejected');
     }
 
     const supabase = getSupabaseServerClient();
@@ -443,23 +414,15 @@ export const POST: APIRoute = async ({ request }) => {
       .select('id')
       .single();
 
-    if (supabaseError) {
-      logAbuseEvent('error', 'Supabase insert failed', {
-        ip,
-        email,
-        error: supabaseError.message,
-      });
-      return new Response(JSON.stringify({ error: 'Submission failed' }), {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      });
+    if (supabaseError || !data?.id) {
+      return fail(500, 'LEAD_STORAGE_FAILED', 'Submission failed');
     }
 
     const leadCreatedAt = new Date().toISOString();
 
     try {
       await sendLeadNotificationEmail({
-        id: String(data?.id),
+        id: String(data.id),
         fullName: fields.fullName,
         email: fields.email,
         phoneOrChannel: fields.phoneOrChannel,
@@ -477,32 +440,20 @@ export const POST: APIRoute = async ({ request }) => {
         integrations,
         createdAt: leadCreatedAt,
       });
-    } catch (emailError) {
-      logAbuseEvent('error', 'Lead notification email failed', {
-        leadId: data?.id,
-        email: fields.email,
-        error:
-          emailError instanceof Error ? emailError.message : 'unknown error',
+      logAbuseEvent('info', 'Lead notification accepted', { requestId });
+    } catch {
+      logAbuseEvent('error', 'Lead notification failed after save', {
+        requestId,
+        code: 'LEAD_NOTIFICATION_FAILED',
       });
     }
 
-    logAbuseEvent('info', 'Lead submission successful', {
-      leadId: data?.id,
-      email: fields.email,
-      ip,
-    });
-
-    return new Response(JSON.stringify({ ok: true, id: data?.id }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    logAbuseEvent('info', 'Lead submission successful', { requestId });
+    return respond(200, { ok: true, id: data.id });
   } catch (error) {
-    logAbuseEvent('error', 'Unexpected error in submit-lead', {
-      error: error instanceof Error ? error.message : 'unknown error',
-    });
-    return new Response(JSON.stringify({ error: 'Internal server error' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return fail(504, 'SUBMISSION_TIMEOUT', 'Submission failed');
+    }
+    return fail(500, 'INTERNAL_ERROR', 'Internal server error');
   }
 };
