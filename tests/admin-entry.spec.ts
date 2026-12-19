@@ -20,3 +20,15 @@ test('admin entry renders and protects the workspace before sign-in', async ({
   );
   expect(response.headers()['set-cookie']).toBeUndefined();
 });
+
+test('inbox rejects anonymous access before displaying any result', async ({
+  page,
+}) => {
+  const response = await page.request.get('/admin/leads?reference=invalid', {
+    maxRedirects: 0,
+  });
+  expect(response.status()).toBe(302);
+  expect(response.headers().location).toBe('/admin/login');
+  expect(response.headers()['cache-control']).toBe('no-store');
+  expect(await response.text()).toBe('');
+});

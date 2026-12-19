@@ -20,9 +20,11 @@ if (admin?.role !== 'admin') {
 >
   <section class="mx-auto max-w-3xl px-6 py-16">
     <h1 class="text-2xl font-semibold text-slate-900">Admin workspace</h1>
-    <p class="mt-4 text-slate-600">
-      You are signed in as an administrator. The project inbox is not available
-      here yet.
-    </p>
+    <p class="mt-4 text-slate-600">You are signed in as an administrator.</p>
+    <a
+      href="/admin/leads"
+      class="mt-6 inline-block rounded bg-primary px-4 py-2 font-semibold text-white"
+      >View project inquiries</a
+    >
   </section>
 </BaseLayout>
