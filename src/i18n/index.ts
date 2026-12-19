@@ -1,3 +1,4 @@
+import { getKrunditarkPortfolioItem } from './krunditark.ts';
 import {
   translations,
   type Language,
@@ -41,7 +42,28 @@ function deepMerge(target: any, source: any): any {
 export function getTranslations(language: Language): TranslationKeys {
   const source = translations[language] || translations[defaultLanguage];
   const defaults = translations[defaultLanguage];
-  return deepMerge(source, defaults);
+  const localized: TranslationKeys = deepMerge(source, defaults);
+  const krunditark = getKrunditarkPortfolioItem(language);
+
+  const [webPlatforms, ...otherCategories] = localized.work.categories;
+
+  return {
+    ...localized,
+    home: {
+      ...localized.home,
+      proof: {
+        ...localized.home.proof,
+        items: [krunditark, ...localized.home.proof.items],
+      },
+    },
+    work: {
+      ...localized.work,
+      categories: [
+        { ...webPlatforms, items: [krunditark, ...webPlatforms.items] },
+        ...otherCategories,
+      ],
+    },
+  };
 }
 
 export function getAvailableLanguages() {
