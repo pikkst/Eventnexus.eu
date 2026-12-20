@@ -373,7 +373,7 @@ Implement the admin project board view with server-side data fetching, filters, 
 **RT:**
 **QA:** No admin project board or admin project API exists in `main` as of the 2026-08-12 audit.
 
-**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. The ADM-007 production schema gate passed on 20 Dec 2026. Project board CI and post-merge production validation remain open.
+**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. The ADM-007 production schema gate passed on 20 Dec 2026. The ADM-003 integration fixture now checks that the board reads projects only after the refreshed session and admin role are verified; denied requests must not read projects. Local Playwright verification against the built site passed all 12 admin-access checks on desktop Chromium and Pixel 5. Fresh project board CI and post-merge production validation remain open.
 
 - [ ] Task ID: ADM-004
 

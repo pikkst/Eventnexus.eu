@@ -56,6 +56,11 @@ const stub = createServer((req, res) => {
       return json({ message: 'Unavailable' }, 503);
     return json({ message: 'Missing profile' }, 406);
   }
+  if (url.pathname === '/rest/v1/projects') {
+    if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
+      return json({ message: 'Unexpected project read' }, 403);
+    return json([]);
+  }
   return json({ message: 'Unexpected fixture route' }, 404);
 });
 
@@ -73,6 +78,7 @@ test.beforeAll(async () => {
     PUBLIC_SUPABASE_URL: `http://127.0.0.1:${upstreamPort}`,
     PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-key',
+    SUPABASE_MOCK_MODE: 'false',
     ASTRO_TELEMETRY_DISABLED: '1',
     NO_PROXY: '127.0.0.1,localhost',
     no_proxy: '127.0.0.1,localhost',
@@ -145,17 +151,21 @@ test('anonymous admin routes redirect without reaching the auth service', async 
 test('non-admin and unavailable role lookups never reach protected pages', async ({
   request,
 }) => {
+  const before = calls.length;
   for (const role of ['member', 'missing', 'unavailable']) {
-    const response = await request.get(base + '/admin/leads/' + id, {
-      headers: { Cookie: cookie(role) },
-      maxRedirects: 0,
-    });
-    expect(response.status()).toBe(403);
-    expect(response.headers()['cache-control']).toBe('no-store');
-    expect(response.headers()['set-cookie']).toBeUndefined();
-    expect(await response.text()).toBe('Forbidden');
+    for (const path of ['/admin', '/admin/leads/' + id]) {
+      const response = await request.get(base + path, {
+        headers: { Cookie: cookie(role) },
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(403);
+      expect(response.headers()['cache-control']).toBe('no-store');
+      expect(response.headers()['set-cookie']).toBeUndefined();
+      expect(await response.text()).toBe('Forbidden');
+    }
   }
-  expect(calls).not.toContain('/rest/v1/project_leads');
+  expect(calls.slice(before)).not.toContain('/rest/v1/projects');
+  expect(calls.slice(before)).not.toContain('/rest/v1/project_leads');
 });
 
 test('verified admin reaches the workspace and bypasses the login form', async ({
@@ -187,7 +197,9 @@ test('expired access is refreshed and the rotated cookies remain HttpOnly', asyn
     '/auth/v1/user',
     '/auth/v1/token',
     '/rest/v1/profiles',
+    '/rest/v1/projects',
   ]);
+  expect(await response.text()).toContain('No projects on this page');
   const cookies = response
     .headersArray()
     .filter(({ name }) => name.toLowerCase() === 'set-cookie')
