@@ -16,6 +16,33 @@ const profileIds = {
   missing: 'c0fab056-51c7-4744-aa02-cf749b459707',
   unavailable: 'd0fab056-51c7-4744-aa02-cf749b459707',
 };
+const historyErrorId = 'c5b29f09-13b1-4f3e-b13b-a34333f057ed';
+const fixtureLead = {
+  id: '0651f8d8-68eb-43a8-88f9-af3013fb69cd',
+  project_title: 'Synthetic client portal',
+  full_name: 'Synthetic contact',
+  email: 'private-contact@example.test',
+  phone_or_channel: null,
+  company_name: null,
+  region: null,
+  project_type: 'customer_portal',
+  idea_description: 'A portal for client requests',
+  target_users: null,
+  problem_to_solve: null,
+  desired_outcome: null,
+  timeline: 'exploring',
+  budget_range: 'not_sure_yet',
+  project_status: null,
+  existing_domain: null,
+  existing_url: null,
+  existing_repo: 'example.test/repo',
+  existing_brand_assets: null,
+  extra_notes: null,
+  required_features: ['Request tracking'],
+  technical_needs: [],
+  integrations: [],
+};
+
 const calls: string[] = [];
 const stub = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -59,7 +86,48 @@ const stub = createServer((req, res) => {
   if (url.pathname === '/rest/v1/projects') {
     if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
       return json({ message: 'Unexpected project read' }, 403);
+    const filter = url.searchParams.get('id');
+    if (filter === 'eq.' + id || filter === 'eq.' + historyErrorId) {
+      return json([
+        {
+          id: filter.slice(3),
+          lead_id: fixtureLead.id,
+          status: 'new',
+          created_at: '2026-12-19T13:00:00Z',
+          updated_at: '2026-12-20T13:00:00Z',
+          admin_notes: '<script>private-note</script>',
+          lead_score: 0,
+          next_action: 'Prepare scope',
+          follow_up_date: null,
+          assigned_admin_id: null,
+          project_value_estimate: 0,
+          lead: fixtureLead,
+        },
+      ]);
+    }
     return json([]);
+  }
+  if (url.pathname === '/rest/v1/project_messages') {
+    const filter = url.searchParams.get('project_id');
+    if (
+      req.method !== 'GET' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      url.searchParams.get('limit') !== '11' ||
+      url.searchParams.get('select')?.includes('sender_email') ||
+      filter !== 'eq.' + id
+    )
+      return json({}, 503);
+    return json([
+      {
+        project_id: id,
+        created_at: '2026-12-19T14:00:00Z',
+        sender_type: 'admin',
+        subject: 'Existing message',
+        body: 'Saved in test fixture',
+        sent_via_email: false,
+        sender_email: 'not-for-html@example.test',
+      },
+    ]);
   }
   return json({ message: 'Unexpected fixture route' }, 404);
 });
@@ -137,7 +205,12 @@ test('anonymous admin routes redirect without reaching the auth service', async 
   request,
 }) => {
   const before = calls.length;
-  for (const path of ['/admin', '/admin/leads', '/admin/leads/' + id]) {
+  for (const path of [
+    '/admin',
+    '/admin/leads',
+    '/admin/leads/' + id,
+    '/admin/projects/' + id,
+  ]) {
     const response = await request.get(base + path, { maxRedirects: 0 });
     expect(response.status()).toBe(302);
     expect(response.headers().location).toBe('/admin/login');
@@ -153,7 +226,11 @@ test('non-admin and unavailable role lookups never reach protected pages', async
 }) => {
   const before = calls.length;
   for (const role of ['member', 'missing', 'unavailable']) {
-    for (const path of ['/admin', '/admin/leads/' + id]) {
+    for (const path of [
+      '/admin',
+      '/admin/leads/' + id,
+      '/admin/projects/' + id,
+    ]) {
       const response = await request.get(base + path, {
         headers: { Cookie: cookie(role) },
         maxRedirects: 0,
@@ -166,6 +243,7 @@ test('non-admin and unavailable role lookups never reach protected pages', async
   }
   expect(calls.slice(before)).not.toContain('/rest/v1/projects');
   expect(calls.slice(before)).not.toContain('/rest/v1/project_leads');
+  expect(calls.slice(before)).not.toContain('/rest/v1/project_messages');
 });
 
 test('verified admin reaches the workspace and bypasses the login form', async ({
@@ -265,4 +343,66 @@ test('logout clears both cookies at the same path and cannot be cached', async (
   const denied = await request.get(base + '/admin', { maxRedirects: 0 });
   expect(denied.status()).toBe(302);
   expect(denied.headers().location).toBe('/admin/login');
+});
+
+test('project detail renders contact, scope, assets and saved history, with no edit or send action', async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const result = await page.goto(base + '/admin/projects/' + id);
+  expect(result?.status()).toBe(200);
+  expect(result?.headers()['cache-control']).toBe('no-store');
+  expect(result?.headers()['referrer-policy']).toBe('no-referrer');
+  await expect(
+    page.getByRole('heading', { name: 'Synthetic client portal' })
+  ).toBeVisible();
+  for (const value of [
+    'private-contact@example.test',
+    'Request tracking',
+    'example.test/repo',
+    'Prepare scope',
+    '<script>private-note</script>',
+    'Existing message',
+    'Saved in test fixture',
+  ]) {
+    await expect(page.getByText(value, { exact: true })).toBeVisible();
+  }
+  await expect(
+    page.getByRole('link', { name: 'Open original inquiry' })
+  ).toHaveAttribute('href', '/admin/leads/' + fixtureLead.id);
+  await expect(page.locator('form')).toHaveCount(0);
+  expect((await result?.text()) ?? '').not.toContain(
+    'not-for-html@example.test'
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth
+    )
+  ).toBe(true);
+});
+
+test('missing project does not query history, and unavailable history is not reported as empty', async ({
+  request,
+}) => {
+  const headers = { Cookie: cookie('admin') };
+  const before = calls.length;
+  const missing = await request.get(
+    base + '/admin/projects/' + fixtureLead.id,
+    { headers }
+  );
+  expect(missing.status()).toBe(404);
+  expect(calls.slice(before)).not.toContain('/rest/v1/project_messages');
+  const error = await request.get(base + '/admin/projects/' + historyErrorId, {
+    headers,
+  });
+  expect(error.status()).toBe(200);
+  expect(await error.text()).toContain(
+    'Communication history could not be loaded'
+  );
+  expect(await error.text()).not.toContain('No messages recorded');
 });

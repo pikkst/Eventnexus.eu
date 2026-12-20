@@ -1,0 +1,227 @@
+import type { AdminSession } from '../auth/session';
+import { getSupabaseServerClient } from '../supabase/server';
+import { choices } from './project-board';
+
+const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const projectFields = [
+  'id',
+  'lead_id',
+  'status',
+  'created_at',
+  'updated_at',
+  'admin_notes',
+  'lead_score',
+  'next_action',
+  'follow_up_date',
+  'assigned_admin_id',
+  'project_value_estimate',
+] as const;
+const leadFields = [
+  'id',
+  'project_title',
+  'full_name',
+  'email',
+  'phone_or_channel',
+  'company_name',
+  'region',
+  'project_type',
+  'idea_description',
+  'target_users',
+  'problem_to_solve',
+  'desired_outcome',
+  'timeline',
+  'budget_range',
+  'project_status',
+  'existing_domain',
+  'existing_url',
+  'existing_repo',
+  'existing_brand_assets',
+  'extra_notes',
+] as const;
+const scopeFields = [
+  'required_features',
+  'technical_needs',
+  'integrations',
+] as const;
+const messageFields = [
+  'project_id',
+  'created_at',
+  'sender_type',
+  'subject',
+  'body',
+  'sent_via_email',
+] as const;
+type Lead = Record<(typeof leadFields)[number], string | null> &
+  Record<(typeof scopeFields)[number], string[]>;
+type Project = Record<
+  Exclude<
+    (typeof projectFields)[number],
+    'lead_score' | 'project_value_estimate'
+  >,
+  string | null
+> & {
+  id: string;
+  status: string;
+  lead_score: number;
+  project_value_estimate: number | null;
+  lead: Lead | null;
+};
+type Message = {
+  created_at: string;
+  sender_type: 'admin' | 'client';
+  subject: string;
+  body: string;
+  sent_via_email: boolean;
+};
+type History =
+  | { kind: 'ok'; messages: Message[]; hasMore: boolean }
+  | { kind: 'unavailable' };
+type Result =
+  | { kind: 'ok'; project: Project; history: History }
+  | { kind: 'forbidden' | 'not_found' | 'unavailable' };
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readText<K extends string>(
+  data: Record<string, unknown>,
+  fields: readonly K[]
+) {
+  const values = fields.map((key) => [key, data[key]] as const);
+  if (values.some(([, field]) => field !== null && typeof field !== 'string'))
+    return null;
+  return Object.fromEntries(values) as Record<K, string | null>;
+}
+
+function decodeLead(value: unknown): Lead | null {
+  const row = record(value);
+  if (!row) return null;
+  const text = readText(row, leadFields);
+  if (!text?.id || !uuid.test(text.id)) return null;
+  const scope = {} as Record<(typeof scopeFields)[number], string[]>;
+  for (const key of scopeFields) {
+    const field = row[key];
+    if (
+      !Array.isArray(field) ||
+      !field.every((item) => typeof item === 'string')
+    )
+      return null;
+    scope[key] = field;
+  }
+  return { ...text, ...scope };
+}
+
+function decodeProject(value: unknown, id: string): Project | null {
+  const row = record(value);
+  if (!row) return null;
+  const text = readText(
+    row,
+    projectFields.filter(
+      (key) => key !== 'lead_score' && key !== 'project_value_estimate'
+    )
+  );
+  const { lead_score, project_value_estimate, lead } = row;
+  if (
+    !text ||
+    text.id !== id ||
+    !text.status ||
+    !Object.hasOwn(choices.status, text.status) ||
+    !text.created_at ||
+    !Number.isFinite(Date.parse(text.created_at)) ||
+    !text.updated_at ||
+    !Number.isFinite(Date.parse(text.updated_at)) ||
+    typeof lead_score !== 'number' ||
+    !Number.isSafeInteger(lead_score) ||
+    (project_value_estimate !== null &&
+      (typeof project_value_estimate !== 'number' ||
+        !Number.isFinite(project_value_estimate)))
+  )
+    return null;
+  const decodedLead = lead === null ? null : decodeLead(lead);
+  if (lead !== null && (!decodedLead || decodedLead.id !== text.lead_id))
+    return null;
+  return {
+    ...text,
+    id,
+    status: text.status,
+    lead_score,
+    project_value_estimate,
+    lead: decodedLead,
+  };
+}
+
+async function readHistory(
+  client: ReturnType<typeof getSupabaseServerClient>,
+  id: string
+): Promise<History> {
+  const limit = 10;
+  try {
+    const { data, error } = await client
+      .from('project_messages')
+      .select(messageFields.join(','))
+      .eq('project_id', id)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(limit + 1);
+    if (error || !Array.isArray(data) || data.length > limit + 1)
+      return { kind: 'unavailable' };
+    const messages: Message[] = [];
+    for (const value of data) {
+      const row = record(value);
+      if (
+        !row ||
+        row.project_id !== id ||
+        typeof row.created_at !== 'string' ||
+        !Number.isFinite(Date.parse(row.created_at)) ||
+        (row.sender_type !== 'admin' && row.sender_type !== 'client') ||
+        typeof row.subject !== 'string' ||
+        typeof row.body !== 'string' ||
+        typeof row.sent_via_email !== 'boolean'
+      )
+        return { kind: 'unavailable' };
+      const { created_at, sender_type, subject, body, sent_via_email } = row;
+      messages.push({ created_at, sender_type, subject, body, sent_via_email });
+    }
+    return {
+      kind: 'ok',
+      messages: messages.slice(0, limit),
+      hasMore: messages.length > limit,
+    };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
+
+/** Server-rendered, role-checked read; never creates a project or sends a message. */
+export async function readProjectDetail(
+  admin: AdminSession | null | undefined,
+  input?: string
+): Promise<Result> {
+  if (admin?.role !== 'admin' || !admin.user?.id) return { kind: 'forbidden' };
+  if (!input || !uuid.test(input)) return { kind: 'not_found' };
+  if (process.env.SUPABASE_MOCK_MODE === 'true') return { kind: 'unavailable' };
+  const id = input.toLowerCase();
+  try {
+    const client = getSupabaseServerClient();
+    const { data, error } = await client
+      .from('projects')
+      .select(
+        projectFields.join(',') +
+          ',lead:project_leads!projects_lead_id_fkey(' +
+          [...leadFields, ...scopeFields].join(',') +
+          ')'
+      )
+      .eq('id', id)
+      .limit(1);
+    if (error || !Array.isArray(data)) return { kind: 'unavailable' };
+    if (!data.length) return { kind: 'not_found' };
+    const project = decodeProject(data[0], id);
+    if (!project || data.length !== 1) return { kind: 'unavailable' };
+    return { kind: 'ok', project, history: await readHistory(client, id) };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}

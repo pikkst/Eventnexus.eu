@@ -410,6 +410,8 @@ Implement the project detail page showing lead data, internal notes, status trac
 **RT:**
 **QA:** No admin project detail/status implementation exists in `main` as of the 2026-08-12 audit.
 
+**In progress (20 Dec 2026):** Read-only detail builds on ADM-004. Contact, scope, assets, internal tracking and recent saved messages are shown only to verified admins. Editing, allowed transitions with audit, and production verification remain open. No lead conversion or email sending is included. Local desktop and 390px mobile tests passed (26/26, including the ADM-003/004 regression checks); repository lint, Astro check and build passed. Tests used a synthetic upstream.
+
 - [ ] Task ID: ADM-005
 
 ---
