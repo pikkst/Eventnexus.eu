@@ -599,6 +599,12 @@ Add automated smoke tests covering admin login protection, invalid status transi
 - [x] Verify translations across all pages
 - [x] Update docs for i18n decisions
 
+### ADM-009: Admin dashboard and navigation
+
+- [ ] Build and verify a dashboard with recent inquiries and recently updated projects.
+- Keep Project Management first in the navigation and Inquiries second. Keep the existing detail routes, filters, and role checks. Dashboard reads are bounded and do not send mail or write data.
+- Local verification: 16 focused Playwright checks passed, including desktop and 390 px navigation, keyboard entry to the filtered board, partial data failure, and admin access gates. Lint and Astro check passed. Production acceptance is open.
+
 ## Immediate Next Steps
 
 1. Finish and verify the operational part of ADM-002 in the live Supabase project: Auth provider settings, public sign-up policy, initial admin account, and linked `profiles.role = 'admin'` row.

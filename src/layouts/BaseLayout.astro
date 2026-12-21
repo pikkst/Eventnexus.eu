@@ -1,5 +1,6 @@
 ---
 import Navigation from '../components/Navigation.astro';
+import AdminNavigation from '../components/AdminNavigation.astro';
 import Footer from '../components/Footer.astro';
 import Analytics from '../components/Analytics.astro';
 import PrivacyConsent from '../components/PrivacyConsent.astro';
@@ -12,6 +13,8 @@ const {
   locale = 'en',
 } = Astro.props;
 const isAdminPage = /^\/admin(?:\/|$)/.test(Astro.url.pathname);
+const showAdminWorkspace =
+  isAdminPage && !/^\/admin\/login\/?$/.test(Astro.url.pathname);
 ---
 
 <!doctype html>
@@ -24,11 +27,19 @@ const isAdminPage = /^\/admin(?:\/|$)/.test(Astro.url.pathname);
     <title>{title}</title>
   </head>
   <body class="antialiased">
-    <Navigation locale={locale} />
-    <main>
-      <slot />
-    </main>
-    <Footer locale={locale} />
+    {!showAdminWorkspace && <Navigation locale={locale} />}
+    <div
+      class:list={[
+        showAdminWorkspace &&
+          'min-h-screen bg-slate-50 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)]',
+      ]}
+    >
+      {showAdminWorkspace && <AdminNavigation />}
+      <main class:list={[showAdminWorkspace && 'min-w-0']}>
+        <slot />
+      </main>
+    </div>
+    {!showAdminWorkspace && <Footer locale={locale} />}
     {!isAdminPage && <Analytics />}
     {
       !isAdminPage && (

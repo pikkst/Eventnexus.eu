@@ -132,7 +132,7 @@ export function boardHref(filters: Filters, page: number) {
     if (key !== 'page' && value) query.set(key, String(value));
   }
   if (page > 1) query.set('page', String(page));
-  return query.size ? '/admin?' + query : '/admin';
+  return query.size ? '/admin/projects?' + query : '/admin/projects';
 }
 
 export function boardLabel(key: FilterKey, value: string | null) {
@@ -262,5 +262,43 @@ export async function readProjectSummary(
     return { kind: 'ok', row };
   } catch {
     return { kind: 'unavailable' };
+  }
+}
+
+/** Bounded, contact-free projection for the admin landing page. */
+export async function readRecentProjects(admin: AdminSession) {
+  if (!isAdmin(admin) || process.env.SUPABASE_MOCK_MODE === 'true') return null;
+  try {
+    const { data, error } = await getSupabaseServerClient()
+      .from('projects')
+      .select(`id,status,updated_at,lead:${leadRelation}(project_title)`)
+      .order('updated_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(5);
+    if (error || !Array.isArray(data) || data.length > 5) return null;
+    const rows = [];
+    for (const row of data) {
+      if (
+        !row ||
+        typeof row.id !== 'string' ||
+        !UUID.test(row.id) ||
+        typeof row.status !== 'string' ||
+        typeof row.updated_at !== 'string' ||
+        !Number.isFinite(Date.parse(row.updated_at)) ||
+        (row.lead !== null &&
+          typeof row.lead?.project_title !== 'string' &&
+          row.lead?.project_title !== null)
+      )
+        return null;
+      rows.push({
+        id: row.id,
+        status: row.status,
+        updatedAt: row.updated_at,
+        title: row.lead?.project_title ?? null,
+      });
+    }
+    return rows;
+  } catch {
+    return null;
   }
 }

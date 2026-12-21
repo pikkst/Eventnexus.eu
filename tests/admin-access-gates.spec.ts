@@ -48,6 +48,7 @@ const fixtureLead = {
 
 const calls: string[] = [];
 const drafts = new Map<string, string>();
+let dashboardFixture: 'ready' | 'inbox-down' | null = null;
 let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
@@ -114,6 +115,23 @@ const stub = createServer((req, res) => {
   if (url.pathname === '/rest/v1/project_leads') {
     if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
       return json({}, 403);
+    if (dashboardFixture && url.searchParams.get('limit') === '5') {
+      if (
+        url.searchParams.get('select') !==
+          'id,created_at,status,project_title' ||
+        url.searchParams.get('order') !== 'created_at.desc,id.desc'
+      )
+        return json({}, 400);
+      if (dashboardFixture === 'inbox-down') return json({}, 503);
+      return json([
+        {
+          id: fixtureLead.id,
+          project_title: fixtureLead.project_title,
+          status: 'new',
+          created_at: '2026-12-19T13:00:00Z',
+        },
+      ]);
+    }
     if (url.searchParams.get('id') !== 'eq.' + fixtureLead.id) return json([]);
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
@@ -219,6 +237,22 @@ const stub = createServer((req, res) => {
     }
     if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
       return json({ message: 'Unexpected project read' }, 403);
+    if (dashboardFixture && url.searchParams.get('limit') === '5') {
+      if (
+        url.searchParams.get('select') !==
+          'id,status,updated_at,lead:project_leads!projects_lead_id_fkey(project_title)' ||
+        url.searchParams.get('order') !== 'updated_at.desc,id.desc'
+      )
+        return json({}, 400);
+      return json([
+        {
+          id,
+          status: 'in_progress',
+          updated_at: '2026-12-20T13:00:00Z',
+          lead: { project_title: fixtureLead.project_title },
+        },
+      ]);
+    }
     if (url.searchParams.get('lead_id') === 'eq.' + fixtureLead.id)
       return json(linked ? [{ id, lead_id: fixtureLead.id }] : []);
     const filter = url.searchParams.get('id');
@@ -452,6 +486,7 @@ test('anonymous admin routes redirect without reaching the auth service', async 
   const before = calls.length;
   for (const path of [
     '/admin',
+    '/admin/projects',
     '/admin/leads',
     '/admin/leads/' + id,
     '/admin/projects/' + id,
@@ -473,6 +508,7 @@ test('non-admin and unavailable role lookups never reach protected pages', async
   for (const role of ['member', 'missing', 'unavailable']) {
     for (const path of [
       '/admin',
+      '/admin/projects',
       '/admin/leads/' + id,
       '/admin/projects/' + id,
     ]) {
@@ -512,7 +548,7 @@ test('expired access is refreshed and the rotated cookies remain HttpOnly', asyn
   request,
 }) => {
   const before = calls.length;
-  const response = await request.get(base + '/admin', {
+  const response = await request.get(base + '/admin/projects', {
     headers: { Cookie: expired },
     maxRedirects: 0,
   });
@@ -738,7 +774,7 @@ test('admin creates a project from its inquiry and repeated requests open the sa
   expect(same.status()).toBe(303);
   expect(same.headers().location).toBe('/admin/projects/' + id);
   expect(same.headers()['cache-control']).toBe('no-store');
-  await page.goto(base + '/admin');
+  await page.goto(base + '/admin/projects');
   await expect(
     page.getByRole('link', { name: fixtureLead.project_title })
   ).toBeVisible();
@@ -1256,4 +1292,88 @@ test('configured route passes the empty POST to storage but refuses request byte
   expect(passed.status()).toBe(503);
   expect(await passed.json()).toEqual({ kind: 'unavailable' });
   expect(calls.slice(prior).filter((call) => call === path)).toHaveLength(1);
+});
+
+test('dashboard navigation shows recent work and preserves the filtered board', async ({
+  context,
+  page,
+  request,
+}, testInfo) => {
+  dashboardFixture = 'ready';
+  if (testInfo.project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  try {
+    const response = await page.goto(base + '/admin');
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    expect(response?.headers()['x-robots-tag']).toBe('noindex');
+    expect(await response?.text()).not.toContain(fixtureLead.email);
+    await expect(page.getByRole('heading', { name: 'Töölaud' })).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Admini menüü' });
+    await expect(nav.getByRole('link')).toHaveText([
+      'Projektide haldus',
+      'Päringud',
+    ]);
+    await expect(
+      page
+        .getByRole('region', { name: 'Värsked päringud' })
+        .getByRole('link', { name: fixtureLead.project_title })
+    ).toHaveAttribute('href', '/admin/leads/' + fixtureLead.id);
+    await expect(
+      page
+        .getByRole('region', { name: 'Viimati uuendatud projektid' })
+        .getByRole('link', { name: fixtureLead.project_title })
+    ).toHaveAttribute('href', '/admin/projects/' + id);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await nav.getByRole('link', { name: 'Projektide haldus' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(base + '/admin/projects');
+    await expect(
+      nav.getByRole('link', { name: 'Projektide haldus' })
+    ).toHaveAttribute('aria-current', 'page');
+    await page
+      .getByLabel('Status', { exact: true })
+      .selectOption('in_progress');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(/\/admin\/projects\?status=in_progress/);
+    await nav.getByRole('link', { name: 'Päringud' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Project inquiries' })
+    ).toBeVisible();
+    const legacy = await request.get(base + '/admin?status=new', {
+      headers: { Cookie: cookie('admin') },
+      maxRedirects: 0,
+    });
+    expect(legacy.status()).toBe(302);
+    expect(legacy.headers().location).toBe('/admin/projects?status=new');
+  } finally {
+    dashboardFixture = null;
+  }
+});
+
+test('dashboard distinguishes a source outage from an empty list', async ({
+  context,
+  page,
+}) => {
+  dashboardFixture = 'inbox-down';
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  try {
+    await page.goto(base + '/admin');
+    await expect(
+      page.getByRole('region', { name: 'Värsked päringud' }).getByRole('status')
+    ).toHaveText('Andmed pole praegu kättesaadavad.');
+    await expect(
+      page
+        .getByRole('region', { name: 'Viimati uuendatud projektid' })
+        .getByRole('link', { name: fixtureLead.project_title })
+    ).toBeVisible();
+  } finally {
+    dashboardFixture = null;
+  }
 });
