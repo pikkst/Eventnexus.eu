@@ -482,6 +482,54 @@ test('project detail renders contact, scope, assets and saved history, with no e
   ).toBe(true);
 });
 
+test('client composer previews safe text without sending or storing', async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (!['GET', 'HEAD'].includes(req.method())) writes.push(req.url());
+  });
+  await page.goto(base + '/admin/projects/' + id);
+  const composer = page.getByRole('region', { name: 'Draft a client message' });
+  const subject = composer.getByLabel('Message subject');
+  const body = composer.getByLabel('Message body');
+  const picker = composer.getByLabel('Message template');
+  const apply = composer.getByRole('button', {
+    name: 'Use template (replaces draft)',
+  });
+  const preview = composer.getByRole('button', { name: 'Preview message' });
+  await expect(picker.locator('option')).toHaveCount(6);
+  await expect(preview).toBeDisabled();
+  await picker.selectOption('acknowledgment');
+  await apply.click();
+  await expect(subject).toHaveValue('We received your project inquiry');
+  await preview.click();
+  await expect(composer.getByRole('status')).toContainText(
+    'Thank you for telling us about your project.'
+  );
+  await picker.selectOption('delivery_notification');
+  await expect(subject).toHaveValue('We received your project inquiry');
+  await picker.selectOption('');
+  await expect(apply).toBeDisabled();
+  await subject.fill('Synthetic follow-up');
+  await body.fill('<b>Plain text only</b>');
+  await expect(composer.getByRole('status')).toBeHidden();
+  await preview.click();
+  await expect(composer.getByRole('status')).toContainText(
+    '<b>Plain text only</b>'
+  );
+  await expect(composer.getByRole('status').locator('b')).toHaveCount(0);
+  await expect(composer.getByRole('button', { name: /send/i })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await page.reload();
+  await expect(subject).toHaveValue('');
+});
 test('missing project does not query history, and unavailable history is not reported as empty', async ({
   request,
 }) => {

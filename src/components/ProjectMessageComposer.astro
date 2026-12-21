@@ -1,0 +1,126 @@
+---
+import { projectMessageTemplates } from '../lib/admin/project-message-templates';
+---
+
+<project-message-composer
+  class="block rounded border border-slate-200 bg-white p-5"
+  aria-labelledby="message-draft-heading"
+  role="region"
+>
+  <h2 id="message-draft-heading" class="text-lg font-semibold">
+    Draft a client message
+  </h2>
+  <p class="mt-2 text-sm text-slate-700">
+    Preview only. This draft is not saved or sent.
+  </p>
+  <div class="mt-4 grid max-w-xl gap-3">
+    <label class="grid gap-1">
+      Message template
+      <select class="rounded border px-3 py-2" data-template>
+        <option value="">Write a custom message</option>
+        {
+          projectMessageTemplates.map(({ id, label }) => (
+            <option value={id}>{label}</option>
+          ))
+        }
+      </select>
+    </label>
+    <button
+      class="w-fit rounded border px-3 py-2"
+      type="button"
+      data-apply
+      disabled
+    >
+      Use template (replaces draft)
+    </button>
+    <label class="grid gap-1">
+      Message subject
+      <input
+        class="rounded border px-3 py-2"
+        data-subject
+        maxlength="160"
+        autocomplete="off"
+      />
+    </label>
+    <label class="grid gap-1">
+      Message body
+      <textarea
+        class="rounded border px-3 py-2"
+        data-body
+        rows="6"
+        maxlength="8000"></textarea>
+    </label>
+    <button
+      class="w-fit rounded border px-3 py-2"
+      type="button"
+      data-preview
+      disabled>Preview message</button
+    >
+    <div
+      class="rounded border border-slate-200 p-3"
+      data-output
+      role="status"
+      hidden
+    >
+      <p class="break-words font-semibold" data-preview-subject></p>
+      <p class="mt-2 whitespace-pre-wrap break-words" data-preview-body></p>
+    </div>
+  </div>
+</project-message-composer>
+
+<script>
+  import { projectMessageTemplates } from '../lib/admin/project-message-templates';
+
+  class ProjectMessageComposer extends HTMLElement {
+    connectedCallback() {
+      const template = this.querySelector<HTMLSelectElement>('[data-template]');
+      const apply = this.querySelector<HTMLButtonElement>('[data-apply]');
+      const subject = this.querySelector<HTMLInputElement>('[data-subject]');
+      const body = this.querySelector<HTMLTextAreaElement>('[data-body]');
+      const preview = this.querySelector<HTMLButtonElement>('[data-preview]');
+      const output = this.querySelector<HTMLElement>('[data-output]');
+      const previewSubject = this.querySelector('[data-preview-subject]');
+      const previewBody = this.querySelector('[data-preview-body]');
+      if (
+        !template ||
+        !apply ||
+        !subject ||
+        !body ||
+        !preview ||
+        !output ||
+        !previewSubject ||
+        !previewBody
+      )
+        return;
+
+      const refresh = () => {
+        preview.disabled = !(subject.value.trim() && body.value.trim());
+        output.hidden = true;
+        previewSubject.textContent = '';
+        previewBody.textContent = '';
+      };
+      template.onchange = () => {
+        apply.disabled = !template.value;
+      };
+      apply.onclick = () => {
+        const selected = projectMessageTemplates.find(
+          ({ id }) => id === template.value
+        );
+        if (!selected) return;
+        subject.value = selected.subject;
+        body.value = selected.body;
+        refresh();
+      };
+      subject.oninput = body.oninput = refresh;
+      preview.onclick = () => {
+        previewSubject.textContent = subject.value.trim();
+        previewBody.textContent = body.value.trim();
+        output.hidden = false;
+      };
+      apply.disabled = !template.value;
+      refresh();
+    }
+  }
+
+  customElements.define('project-message-composer', ProjectMessageComposer);
+</script>

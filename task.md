@@ -451,6 +451,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 **RT:**
 **QA:** No admin project messaging API/UI exists in `main` as of the 2026-08-12 audit.
 
+**In progress (21 Dec 2026):** The protected project detail has a local-only composer with five templates, custom text and a plain-text preview. Changing the selection does not replace the draft until the admin presses the template button. The draft is not saved or sent. The focused desktop and 390px mobile Playwright checks passed against a synthetic upstream; template selection, custom text, safe preview and the absence of writes were verified. The next slice must bind the recipient to the linked inquiry server-side, persist the exact submitted text before delivery, and keep failed or uncertain provider outcomes visible in history without automatically resending. Test with a synthetic provider; no live email is part of this slice.
+
 - [ ] Task ID: ADM-006
 
 ---
