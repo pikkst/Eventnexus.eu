@@ -461,6 +461,10 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The atomic delivery claim and settlement are locally implemented in a forward-only migration. A timed lease has one token; stale tokens are rejected, accepted drafts cannot be claimed again, and a changed recipient or elapsed safe window requires reconciliation. Isolated PostgreSQL 17 applied the full migration history, and Supabase CLI fixtures 13–16 passed, leaving no data behind. No production migration or Resend adapter is part of this slice. Live preview worked on the existing test project; production did not yet have the earlier draft-save migration from #77.
 
+**Production verification (21 Dec 2026):** #77 draft save was applied using the exact reviewed SQL and is recorded in Supabase as 20261221161701 (repository file 20261221151437, same migration name). Do not apply that SQL a second time. The existing synthetic project gained exactly one unsent test draft, visible in history. This does not authorize or verify outgoing Resend delivery.
+
+**In progress (21 Dec 2026):** The outbound adapter uses the existing server-side Resend SDK with the immutable draft payload and its idempotency key. A provider ID means accepted, not delivered; conflicts, throttling and uncertain failures are not treated as definitive rejection. Eight test cases passed with simulated SDK responses and the existing retry guard. No route or worker invokes the adapter. Before enabling sends, connect the database lease to an explicitly authorized send route, bound the outbound request by the lease, and reconcile delivery through signed provider events.
+
 - [ ] Task ID: ADM-006
 
 ---
