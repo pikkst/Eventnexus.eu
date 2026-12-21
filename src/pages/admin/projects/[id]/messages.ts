@@ -98,18 +98,15 @@ export const POST: APIRoute = async ({ locals, params, request }) => {
   try {
     const db = getSupabaseServerClient();
     if (!('rpc' in db)) return reply('unavailable', 503);
-    const { data, error } = await db.rpc(
-      'save_project_message_draft',
-      {
-        p_project_id: projectId,
-        p_intent_id: draft.id,
-        p_actor_id: admin.user.id,
-        p_sender: admin.user.email,
-        p_kind: draft.type,
-        p_subject: draft.subject,
-        p_body: draft.body,
-      }
-    );
+    const { data, error } = await db.rpc('save_project_message_draft', {
+      p_project_id: projectId,
+      p_intent_id: draft.id,
+      p_actor_id: admin.user.id,
+      p_sender: admin.user.email,
+      p_kind: draft.type,
+      p_subject: draft.subject,
+      p_body: draft.body,
+    });
     if (!error && data === 'saved') return reply('saved', 200, draft.id);
     if (!error && typeof data === 'string' && Object.hasOwn(statuses, data))
       return reply(data, statuses[data as keyof typeof statuses]);
