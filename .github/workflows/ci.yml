@@ -69,6 +69,7 @@ jobs:
           supabase db query --file supabase/tests/test_11_auth_cannot_update_leads.sql
           supabase db query --file supabase/tests/test_12_auth_cannot_delete_leads.sql
           supabase db query --file supabase/tests/test_13_admin_project_schema.sql
+          supabase db query --file supabase/tests/test_14_admin_project_status.sql
 
   test:
     name: E2E tests
