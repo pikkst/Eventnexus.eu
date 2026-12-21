@@ -52,6 +52,15 @@ let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
 let statusCalls = 0;
+const statusEvents: {
+  revision: number;
+  from_status: string;
+  to_status: string;
+  admin_user_id: string;
+  changed_at: string;
+  reason: string | null;
+  archive_override: boolean;
+}[] = [];
 const transportPath = '/rest/v1/project_message_deliveries';
 let transportFixture: string | null = null;
 const receiptPath = '/rest/v1/project_message_delivery_receipts';
@@ -156,7 +165,21 @@ const stub = createServer((req, res) => {
         return json({}, 403);
       if (payload.p_expected_revision !== statusFixture?.revision)
         return json({ kind: 'stale' });
-      statusFixture = { status: payload.p_target, revision: 1 };
+      if (!statusFixture) return json({}, 403);
+      const previous = statusFixture;
+      statusFixture = {
+        status: payload.p_target,
+        revision: previous.revision + 1,
+      };
+      statusEvents.push({
+        revision: statusFixture.revision,
+        from_status: previous.status,
+        to_status: statusFixture.status,
+        admin_user_id: payload.p_admin_user_id,
+        changed_at: '2026-12-19T13:00:00Z',
+        reason: payload.p_reason,
+        archive_override: payload.p_archive_override,
+      });
       return json({
         kind: 'ok',
         status: statusFixture.status,
@@ -172,21 +195,7 @@ const stub = createServer((req, res) => {
       !statusFixture
     )
       return json({}, 503);
-    return json(
-      statusFixture.revision
-        ? [
-            {
-              revision: 1,
-              from_status: 'new',
-              to_status: 'reviewed',
-              admin_user_id: id,
-              changed_at: '2026-12-19T13:00:00Z',
-              reason: null,
-              archive_override: false,
-            },
-          ]
-        : []
-    );
+    return json(statusEvents);
   }
   if (url.pathname === '/rest/v1/projects') {
     if (
@@ -743,12 +752,46 @@ test('admin creates a project from its inquiry and repeated requests open the sa
   expect(absent.status()).toBe(404);
 });
 
+test('disallowed status updates return 400 without changing the project or audit history', async ({
+  request,
+}) => {
+  statusFixture = { status: 'new', revision: 0 };
+  statusEvents.length = 0;
+  const before = statusCalls;
+  const path = base + '/admin/projects/' + id + '/status';
+  try {
+    for (const form of [
+      { from: 'new', to: 'completed', revision: '0' },
+      { from: 'new', to: 'new', revision: '0' },
+      { from: 'new', to: 'draft', revision: '0' },
+      { from: 'new', to: 'reviewed', revision: '-1' },
+    ]) {
+      const response = await request.post(path, {
+        headers: { Cookie: cookie('admin'), Origin: base },
+        form,
+        maxRedirects: 0,
+      });
+      expect(response.status()).toBe(400);
+      expect(response.headers()['cache-control']).toBe('no-store');
+      expect(response.headers().location).toBeUndefined();
+      expect(await response.text()).toBe('This status change is not allowed.');
+    }
+    expect(statusCalls).toBe(before);
+    expect(statusFixture).toEqual({ status: 'new', revision: 0 });
+    expect(statusEvents).toEqual([]);
+  } finally {
+    statusFixture = null;
+    statusEvents.length = 0;
+  }
+});
+
 test('verified admin saves a project status and can see the audit event', async ({
   context,
   page,
   request,
 }) => {
   statusFixture = { status: 'new', revision: 0 };
+  statusEvents.length = 0;
   const path = base + '/admin/projects/' + id;
   const before = statusCalls;
   const denied = await request.post(path + '/status', {
@@ -774,6 +817,18 @@ test('verified admin saves a project status and can see the audit event', async 
   await expect(page.getByRole('status')).toHaveText('Project status saved.');
   await expect(page.getByText('New → Reviewed')).toBeVisible();
   expect(statusCalls).toBe(before + 1);
+  expect(statusFixture).toEqual({ status: 'reviewed', revision: 1 });
+  expect(statusEvents).toEqual([
+    {
+      revision: 1,
+      from_status: 'new',
+      to_status: 'reviewed',
+      admin_user_id: id,
+      changed_at: '2026-12-19T13:00:00Z',
+      reason: null,
+      archive_override: false,
+    },
+  ]);
   const stale = await request.post(path + '/status', {
     headers: { Cookie: cookie('admin'), Origin: base },
     form: { from: 'new', to: 'reviewed', revision: '0' },
@@ -783,7 +838,10 @@ test('verified admin saves a project status and can see the audit event', async 
   expect(stale.headers().location).toBe(
     '/admin/projects/' + id + '?statusChange=stale'
   );
+  expect(statusFixture).toEqual({ status: 'reviewed', revision: 1 });
+  expect(statusEvents).toHaveLength(1);
   statusFixture = null;
+  statusEvents.length = 0;
 });
 
 test('only same-origin admins can save an unsent draft; matching replays reuse the ID', async ({
