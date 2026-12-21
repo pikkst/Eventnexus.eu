@@ -80,7 +80,8 @@ export function createBoundedResendDraftProvider(
       try {
         const response = await request('https://api.resend.com/emails', {
           method: 'POST',
-          redirect: 'error',
+          // Workers rejects redirect: 'error' before making a subrequest.
+          redirect: 'manual',
           signal: AbortSignal.timeout(budget),
           headers: {
             Authorization: 'Bearer ' + apiKey,
@@ -94,6 +95,9 @@ export function createBoundedResendDraftProvider(
             text: message.text,
           }),
         });
+        // Never follow redirects or forward authorization to another origin.
+        if (response.status >= 300 && response.status < 400)
+          return { kind: 'unknown' };
         const data = (await response.json()) as {
           id?: unknown;
           name?: unknown;
