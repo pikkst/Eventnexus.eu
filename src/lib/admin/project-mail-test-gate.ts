@@ -50,12 +50,12 @@ export async function attemptConfiguredProjectMailTest(
   )
     return { kind: 'unavailable' };
   const guarded: DraftMailProvider = {
-    submit(message, key) {
+    submit(message, key, deadline) {
       // Check the recipient actually frozen by the database, not just the configuration.
       // An unexpected address must never reach the provider, even if the linked lead changed.
       if (message.to !== gate.recipient)
         return Promise.resolve({ kind: 'unknown' });
-      return provider.submit(message, key);
+      return provider.submit(message, key, deadline);
     },
   };
   return attemptDraftDelivery(selection.draftId, {

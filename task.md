@@ -469,6 +469,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The test-only Resend boundary is off by default. It requires a server-configured project, draft and single recipient; it refuses a different fixture before claiming, and refuses to call Resend if the actual frozen address differs from the allowlist. No HTTP entry point, configuration activation, or provider call yet. Fourteen local simulated tests passed across the test gate, database RPC adapter, guard and Resend adapter. Reconciliation and the authorized send entry point remain open.
 
+**In progress (21 Dec 2026):** The same-origin, admin-only test-send endpoint is disabled by default and requires explicit confirmation, an exact server-side project and draft, and a single frozen recipient. It uses Resend's HTTPS send API with the existing key and stable draft key, an abortable request bounded by the lease, and does not expose the recipient or provider ID in the response. No admin button, production setting, migration or live send is part of this slice. Seventeen local tests passed, including disabled-route behavior, cross-origin rejection and a bounded simulated Resend request. Delivery reconciliation and a controlled activation run remain separate.
+
 - [ ] Task ID: ADM-006
 
 ---
