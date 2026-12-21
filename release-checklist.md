@@ -12,7 +12,7 @@ Use this checklist before shipping a release and when verifying deployment healt
 - [ ] Review `git diff` against `main` for unintended changes.
 - [ ] Confirm no secrets in code, `.env.example`, or documentation.
 - [ ] Confirm `.env` is ignored and not staged.
-- [ ] Review homepage and service copy for placeholder text or unfinished sections.
+- [ ] Review changes to public pages using the [content review checklist](content-review-checklist.md).
 - [ ] Verify all internal links resolve and do not lead to 404 pages.
 - [ ] Confirm responsive layouts on mobile and desktop viewports.
 - [ ] Confirm forms show validation errors inline or with clear messaging.
