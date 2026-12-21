@@ -44,6 +44,8 @@ const fixtureLead = {
 };
 
 const calls: string[] = [];
+let linked = false;
+let projectPosts = 0;
 const stub = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   calls.push(url.pathname);
@@ -83,9 +85,38 @@ const stub = createServer((req, res) => {
       return json({ message: 'Unavailable' }, 503);
     return json({ message: 'Missing profile' }, 406);
   }
+  if (url.pathname === '/rest/v1/project_leads') {
+    if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    if (url.searchParams.get('id') !== 'eq.' + fixtureLead.id) return json([]);
+    return json([
+      { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
+    ]);
+  }
   if (url.pathname === '/rest/v1/projects') {
+    if (
+      req.method === 'POST' &&
+      req.headers.apikey === 'synthetic-server-key'
+    ) {
+      projectPosts += 1;
+      let body = '';
+      req.on('data', (chunk) => {
+        body += String(chunk);
+      });
+      req.on('end', () => {
+        if (body !== JSON.stringify({ lead_id: fixtureLead.id }))
+          return json({ code: '23503' }, 409);
+        if (linked) return json({ code: '23505' }, 409);
+        linked = true;
+        res.writeHead(201);
+        res.end();
+      });
+      return;
+    }
     if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
       return json({ message: 'Unexpected project read' }, 403);
+    if (url.searchParams.get('lead_id') === 'eq.' + fixtureLead.id)
+      return json(linked ? [{ id, lead_id: fixtureLead.id }] : []);
     const filter = url.searchParams.get('id');
     if (filter === 'eq.' + id || filter === 'eq.' + historyErrorId) {
       return json([
@@ -105,6 +136,17 @@ const stub = createServer((req, res) => {
         },
       ]);
     }
+    if (linked && !filter)
+      return json([
+        {
+          id,
+          lead_id: fixtureLead.id,
+          status: 'new',
+          created_at: '2026-12-19T13:00:00Z',
+          updated_at: '2026-12-19T13:00:00Z',
+          lead: fixtureLead,
+        },
+      ]);
     return json([]);
   }
   if (url.pathname === '/rest/v1/project_messages') {
@@ -405,4 +447,54 @@ test('missing project does not query history, and unavailable history is not rep
     'Communication history could not be loaded'
   );
   expect(await error.text()).not.toContain('No messages recorded');
+});
+
+test('admin creates a project from its inquiry and repeated requests open the same project', async ({
+  context,
+  page,
+  request,
+}) => {
+  const inquiry = base + '/admin/leads/' + fixtureLead.id;
+  const endpoint = inquiry + '/project';
+  const previousPosts = projectPosts;
+  for (const [headers, expected] of [
+    [{ Origin: base }, 302],
+    [{ Origin: base, Cookie: cookie('member') }, 403],
+    [{ Origin: 'https://other.example.test', Cookie: cookie('admin') }, 403],
+    [{ Cookie: cookie('admin') }, 403],
+  ] as const) {
+    const response = await request.post(endpoint, { headers, maxRedirects: 0 });
+    expect(response.status()).toBe(expected);
+  }
+  expect(projectPosts).toBe(previousPosts);
+
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  await page.goto(inquiry);
+  await page.getByRole('button', { name: 'Create or open project' }).click();
+  await expect(page).toHaveURL(base + '/admin/projects/' + id);
+  await expect(
+    page.getByRole('heading', { name: fixtureLead.project_title })
+  ).toBeVisible();
+
+  const same = await request.post(endpoint, {
+    headers: { Origin: base, Cookie: cookie('admin') },
+    maxRedirects: 0,
+  });
+  expect(same.status()).toBe(303);
+  expect(same.headers().location).toBe('/admin/projects/' + id);
+  expect(same.headers()['cache-control']).toBe('no-store');
+  await page.goto(base + '/admin');
+  await expect(
+    page.getByRole('link', { name: fixtureLead.project_title })
+  ).toBeVisible();
+  const absent = await request.post(
+    base + '/admin/leads/' + historyErrorId + '/project',
+    {
+      headers: { Origin: base, Cookie: cookie('admin') },
+      maxRedirects: 0,
+    }
+  );
+  expect(absent.status()).toBe(404);
 });
