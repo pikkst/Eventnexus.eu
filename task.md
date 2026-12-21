@@ -477,6 +477,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **Production smoke checkpoint (21 Dec 2026):** The authenticated UI emitted one request for the approved internal draft, but no delivery row or Supabase claim RPC request was recorded. No email was dispatched. All four temporary test settings were removed; a successful same-SHA deployment and disappearance of the test action confirmed rollback. A local Wrangler Worker reproduced the defect: an empty HTTP POST can have a non-null stream with no bytes. The smoke handler now accepts this empty-stream form and refuses content without buffering it. Do not retry production without new scope confirmation and a green build.
 
+**Production smoke checkpoint (21 Dec 2026, retry):** The corrected POST reached the durable claim and settled to unknown without a provider ID; Resend showed no matching POST. The test gate was removed and the production redeploy verified with no test button. Local Wrangler reproduced the cause: Workers rejects the fetch redirect mode `error` before transmission. Use `manual` and never follow or accept a redirect. Keep the existing uncertain attempt intact, the test gate off and general outbound mail disabled. A new live smoke requires explicit approval and a safe single-attempt plan.
+
 - [ ] Task ID: ADM-006
 
 ---

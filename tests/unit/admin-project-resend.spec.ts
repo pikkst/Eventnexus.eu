@@ -105,7 +105,7 @@ test('bounded smoke transport rejects an expired deadline and forwards one abort
   expect(calls[0].url).toBe('https://api.resend.com/emails');
   const req = calls[0].args;
   expect(req?.signal).toBeInstanceOf(AbortSignal);
-  expect(req?.redirect).toBe('error');
+  expect(req?.redirect).toBe('manual');
   expect(new Headers(req?.headers).get('idempotency-key')).toBe(key);
   expect(JSON.parse(String(req?.body))).toEqual({
     from: draft.from,
@@ -113,6 +113,30 @@ test('bounded smoke transport rejects an expired deadline and forwards one abort
     subject: draft.subject,
     text: draft.text,
   });
+});
+
+test('a Resend redirect is never followed or treated as acceptance', async () => {
+  const calls: string[] = [];
+  const clock = 1_800_000_000_000;
+  const provider = createBoundedResendDraftProvider(
+    'synthetic-key',
+    async (url, options) => {
+      calls.push(String(url));
+      expect(options?.redirect).toBe('manual');
+      return Response.json(
+        { id: 'not-an-acceptance' },
+        {
+          status: 307,
+          headers: { Location: 'https://other.example.test/blocked' },
+        }
+      );
+    },
+    () => clock
+  );
+  expect(await provider.submit(draft, key, clock + 60000)).toEqual({
+    kind: 'unknown',
+  });
+  expect(calls).toEqual(['https://api.resend.com/emails']);
 });
 
 test('a bounded Resend transport loss is unknown and does not retry', async () => {
