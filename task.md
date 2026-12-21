@@ -414,6 +414,8 @@ Implement the project detail page showing lead data, internal notes, status trac
 
 **In progress (21 Dec 2026):** The inquiry detail now offers an admin-only create-or-open action. It links one project to the existing inquiry, leaves the inquiry and any existing project unchanged, and sends no email. The action uses the unique lead relationship for retries and concurrent submissions. The 18 desktop and Pixel 5 Playwright cases passed with a synthetic upstream, including the inquiry-to-board journey, duplicate handling, and denied requests. Lifecycle edits and production verification remain open.
 
+**In progress (21 Dec 2026):** PR #75 merged to main at `ab9af58`. The next slice adds lifecycle writes. The local transition policy pins the documented graph, explicit terminal confirmation, explicit archive override, and a required note when returning delivery to work. Next: one admin-verified database transaction that checks the expected project version, records from/to status, actor and timestamp, and writes nothing on a rejected or stale request; then wire the protected POST and detail UI. Keep customer notifications out of scope.
+
 - [ ] Task ID: ADM-005
 
 ---
