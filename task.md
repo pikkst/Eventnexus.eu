@@ -467,6 +467,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The delivery RPC adapter maps a server-verified project, actor and configured sender to claim and settlement. It validates the returned token, frozen recipient/content and lease bounds before the guard allows a provider call; a malformed or expired claim stops before the provider. Eleven local tests passed across the RPC adapter, guarded retries, and simulated Resend replies. No route calls this store or the Resend adapter yet. The next slice must bind an explicit admin send request to this store and cap the network attempt within the lease, then reconcile signed provider events.
 
+**In progress (21 Dec 2026):** The test-only Resend boundary is off by default. It requires a server-configured project, draft and single recipient; it refuses a different fixture before claiming, and refuses to call Resend if the actual frozen address differs from the allowlist. No HTTP entry point, configuration activation, or provider call yet. Fourteen local simulated tests passed across the test gate, database RPC adapter, guard and Resend adapter. Reconciliation and the authorized send entry point remain open.
+
 - [ ] Task ID: ADM-006
 
 ---
