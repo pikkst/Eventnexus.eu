@@ -274,6 +274,7 @@ test.beforeAll(async () => {
     PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-key',
     SUPABASE_MOCK_MODE: 'false',
+    EVENTNEXUS_PROJECT_MAIL_TEST_ENABLED: 'false',
     ASTRO_TELEMETRY_DISABLED: '1',
     NO_PROXY: '127.0.0.1,localhost',
     no_proxy: '127.0.0.1,localhost',
@@ -773,4 +774,32 @@ test('draft save retries a lost reply using the same intent and appears once in 
   await expect(
     history.getByText('Not sent by email', { exact: false }).first()
   ).toBeVisible();
+});
+
+test('test-send route is unavailable by default even for a verified admin', async ({
+  request,
+}) => {
+  const url =
+    base +
+    '/admin/projects/' +
+    id +
+    '/messages/4775d940-d417-45cc-8a45-495e5c52cb64/test-send';
+  const denial = await request.post(url, {
+    headers: {
+      cookie: cookie('admin'),
+      origin: 'https://other.example.test',
+      'x-eventnexus-confirm': 'send-test-draft',
+    },
+  });
+  expect(denial.status()).toBe(403);
+  const off = await request.post(url, {
+    headers: {
+      cookie: cookie('admin'),
+      origin: base,
+      'x-eventnexus-confirm': 'send-test-draft',
+    },
+  });
+  expect(off.status()).toBe(404);
+  expect(await off.json()).toEqual({ kind: 'unavailable' });
+  expect(off.headers()['cache-control']).toBe('no-store');
 });

@@ -44,7 +44,8 @@ export interface DraftMailProvider {
   // Return rejected only for a definitive provider rejection.
   submit(
     message: FrozenMessage,
-    idempotencyKey: string
+    idempotencyKey: string,
+    deadline?: number
   ): Promise<ProviderResponse>;
 }
 
@@ -89,7 +90,8 @@ export async function attemptDraftDelivery(
     try {
       response = await provider.submit(
         claim.message,
-        'eventnexus/project-draft/' + draftId
+        'eventnexus/project-draft/' + draftId,
+        claim.claimUntil
       );
     } catch {
       response = { kind: 'unknown' };

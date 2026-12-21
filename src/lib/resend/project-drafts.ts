@@ -63,3 +63,59 @@ export function getResendDraftProvider(): DraftMailProvider {
     client.emails.send(message, options)
   );
 }
+
+// The current SDK does not accept an AbortSignal in its send options.
+// Use Resend's documented HTTPS endpoint for the time-bounded smoke send.
+export function createBoundedResendDraftProvider(
+  apiKey: string,
+  request: typeof fetch = fetch,
+  now = Date.now
+): DraftMailProvider {
+  return {
+    async submit(message, key, deadline) {
+      if (!keyPrefix.test(key)) return { kind: 'rejected' };
+      const budget = Math.min(10_000, (deadline ?? NaN) - now() - 2_000);
+      if (!Number.isSafeInteger(budget) || budget <= 0)
+        return { kind: 'unknown' };
+      try {
+        const response = await request('https://api.resend.com/emails', {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.timeout(budget),
+          headers: {
+            Authorization: 'Bearer ' + apiKey,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': key,
+          },
+          body: JSON.stringify({
+            from: message.from,
+            to: [message.to],
+            subject: message.subject,
+            text: message.text,
+          }),
+        });
+        const data = (await response.json()) as {
+          id?: unknown;
+          name?: unknown;
+        };
+        if (response.ok) {
+          if (
+            typeof data?.id !== 'string' ||
+            !data.id.trim() ||
+            data.id.length > 256
+          )
+            return { kind: 'unknown' };
+          return { kind: 'accepted', providerId: data.id };
+        }
+        if (
+          typeof data?.name === 'string' &&
+          definitive.get(data.name) === response.status
+        )
+          return { kind: 'rejected' };
+        return { kind: 'unknown' };
+      } catch {
+        return { kind: 'unknown' };
+      }
+    },
+  };
+}

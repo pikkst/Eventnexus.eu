@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { CreateEmailResponse, ErrorResponse } from 'resend';
-import { createResendDraftProvider } from '../../src/lib/resend/project-drafts';
+import {
+  createBoundedResendDraftProvider,
+  createResendDraftProvider,
+} from '../../src/lib/resend/project-drafts';
 
 const key = 'eventnexus/project-draft/a0fab056-51c7-4744-aa02-cf749b459707';
 const draft = {
@@ -75,5 +78,55 @@ test('does not retry transport errors or call Resend with an invalid key', async
   });
   expect(calls).toBe(0);
   expect(await provider.submit(draft, key)).toEqual({ kind: 'unknown' });
+  expect(calls).toBe(1);
+});
+
+test('bounded smoke transport rejects an expired deadline and forwards one abortable Resend request', async () => {
+  const calls: { url: string; args: RequestInit | undefined }[] = [];
+  const clock = 1_800_000_000_000;
+  const provider = createBoundedResendDraftProvider(
+    'synthetic-key',
+    async (url, args) => {
+      calls.push({ url: String(url), args });
+      return new Response(JSON.stringify({ id: 'smoke-1' }), { status: 200 });
+    },
+    () => clock
+  );
+  expect(await provider.submit(draft, key, clock + 1999)).toEqual({
+    kind: 'unknown',
+  });
+  expect(calls).toHaveLength(0);
+  expect(await provider.submit(draft, key, clock + 18000)).toEqual({
+    kind: 'accepted',
+    providerId: 'smoke-1',
+  });
+  expect(calls).toHaveLength(1);
+  expect(calls[0].url).toBe('https://api.resend.com/emails');
+  const req = calls[0].args;
+  expect(req?.signal).toBeInstanceOf(AbortSignal);
+  expect(req?.redirect).toBe('error');
+  expect(new Headers(req?.headers).get('idempotency-key')).toBe(key);
+  expect(JSON.parse(String(req?.body))).toEqual({
+    from: draft.from,
+    to: [draft.to],
+    subject: draft.subject,
+    text: draft.text,
+  });
+});
+
+test('a bounded Resend transport loss is unknown and does not retry', async () => {
+  let calls = 0;
+  const clock = 1_800_000_000_000;
+  const provider = createBoundedResendDraftProvider(
+    'synthetic-key',
+    async () => {
+      calls++;
+      throw new DOMException('test transport aborted', 'AbortError');
+    },
+    () => clock
+  );
+  expect(await provider.submit(draft, key, clock + 60000)).toEqual({
+    kind: 'unknown',
+  });
   expect(calls).toBe(1);
 });
