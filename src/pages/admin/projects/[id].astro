@@ -2,6 +2,11 @@
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { boardLabel } from '../../../lib/admin/project-board';
 import { readProjectDetail } from '../../../lib/admin/project-detail';
+import { projectStatusOptions } from '../../../lib/admin/project-status';
+import {
+  readProjectStatusPanel,
+  statusMessages,
+} from '../../../lib/admin/project-status-store';
 import type { AdminSession } from '../../../lib/auth/session';
 
 export const prerender = false;
@@ -18,6 +23,20 @@ Astro.response.headers.set('Referrer-Policy', 'no-referrer');
 if (result.kind === 'not_found') Astro.response.status = 404;
 if (result.kind === 'unavailable') Astro.response.status = 503;
 const project = result.kind === 'ok' ? result.project : null;
+const statusPanel = project
+  ? await readProjectStatusPanel(admin, project.id)
+  : null;
+if (statusPanel) Astro.response.headers.set('Referrer-Policy', 'same-origin');
+const statusOptions = statusPanel
+  ? projectStatusOptions(statusPanel.status)
+  : [];
+const statusChange = Astro.url.searchParams.get('statusChange');
+const statusNotice =
+  statusChange === 'ok'
+    ? 'Project status saved.'
+    : statusChange && Object.hasOwn(statusMessages, statusChange)
+      ? statusMessages[statusChange as keyof typeof statusMessages]
+      : null;
 const lead = project?.lead;
 const history = result.kind === 'ok' ? result.history : null;
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
@@ -136,6 +155,105 @@ if (lead) {
                 </dl>
               </section>
             ))}
+            {statusPanel && (
+              <section class="rounded border border-slate-200 bg-white p-5">
+                <h2 class="text-lg font-semibold">Project status</h2>
+                {statusNotice && (
+                  <p class="mt-2" role="status">
+                    {statusNotice}
+                  </p>
+                )}
+                {statusOptions.length > 0 && (
+                  <form
+                    method="post"
+                    action={`/admin/projects/${project.id}/status`}
+                    class="mt-4 grid max-w-xl gap-3"
+                  >
+                    <input
+                      type="hidden"
+                      name="from"
+                      value={statusPanel.status}
+                    />
+                    <input
+                      type="hidden"
+                      name="revision"
+                      value={statusPanel.revision}
+                    />
+                    <label class="grid gap-1">
+                      New status
+                      <select
+                        name="to"
+                        required
+                        class="rounded border px-3 py-2"
+                      >
+                        <option value="">Select a status</option>
+                        {statusOptions.map((option) => (
+                          <option value={option}>
+                            {boardLabel('status', option)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label class="grid gap-1">
+                      Reason (required when returning a delivered project to
+                      work)
+                      <textarea
+                        name="reason"
+                        maxlength={1000}
+                        rows={2}
+                        class="rounded border px-3 py-2"
+                      />
+                    </label>
+                    <label>
+                      <input type="checkbox" name="confirmed" value="yes" />{' '}
+                      Confirm archive or rejection
+                    </label>
+                    {statusOptions.includes('archived') && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          name="archiveOverride"
+                          value="yes"
+                        />{' '}
+                        Allow an archive override if required
+                      </label>
+                    )}
+                    <button
+                      class="w-fit rounded bg-primary px-4 py-2 font-semibold text-white"
+                      type="submit"
+                    >
+                      Save status
+                    </button>
+                  </form>
+                )}
+                <h3 class="mt-5 font-semibold">Status history</h3>
+                {statusPanel.events.length === 0 ? (
+                  <p class="mt-2">No status changes recorded.</p>
+                ) : (
+                  <ul class="mt-2 space-y-3">
+                    {statusPanel.events.map((event) => (
+                      <li class="break-words rounded border border-slate-200 p-3">
+                        <p>
+                          {boardLabel('status', event.from_status)} →{' '}
+                          {boardLabel('status', event.to_status)}
+                        </p>
+                        <p class="text-sm text-slate-600">
+                          {date(event.changed_at)} · Admin {event.admin_user_id}
+                        </p>
+                        {event.reason && (
+                          <p class="whitespace-pre-wrap">{event.reason}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {statusPanel.hasMore && (
+                  <p class="mt-2 text-sm">
+                    Showing the 10 most recent changes.
+                  </p>
+                )}
+              </section>
+            )}
             <section class="rounded border border-slate-200 bg-white p-5">
               <h2 class="text-lg font-semibold">Communication history</h2>
               {history?.kind !== 'ok' ? (

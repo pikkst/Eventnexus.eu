@@ -36,7 +36,7 @@ type StatusDecision =
 
 const MAX_NOTE_LENGTH = 1000;
 
-function isStatus(value: unknown): value is ProjectStatus {
+export function isProjectStatus(value: unknown): value is ProjectStatus {
   return typeof value === 'string' && Object.hasOwn(transitions, value);
 }
 
@@ -48,7 +48,8 @@ export function assessProjectStatusChange(input: {
   note?: unknown;
 }): StatusDecision {
   const { from, to } = input;
-  if (!isStatus(from) || !isStatus(to)) return { kind: 'invalid_status' };
+  if (!isProjectStatus(from) || !isProjectStatus(to))
+    return { kind: 'invalid_status' };
   const regular = (transitions[from] as readonly ProjectStatus[]).includes(to);
   const override =
     !regular &&
@@ -65,4 +66,10 @@ export function assessProjectStatusChange(input: {
   if (from === 'delivered' && to === 'in_progress' && !note)
     return { kind: 'note_required' };
   return { kind: 'allowed', from, to, note: note || null, override };
+}
+
+export function projectStatusOptions(from: ProjectStatus): ProjectStatus[] {
+  return from === 'archived'
+    ? []
+    : [...new Set<ProjectStatus>([...transitions[from], 'archived'])];
 }

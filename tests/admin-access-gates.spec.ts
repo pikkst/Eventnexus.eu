@@ -46,6 +46,8 @@ const fixtureLead = {
 const calls: string[] = [];
 let linked = false;
 let projectPosts = 0;
+let statusFixture: { status: string; revision: number } | null = null;
+let statusCalls = 0;
 const stub = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   calls.push(url.pathname);
@@ -93,6 +95,56 @@ const stub = createServer((req, res) => {
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
   }
+  if (url.pathname === '/rest/v1/rpc/change_project_status') {
+    statusCalls += 1;
+    if (
+      req.method !== 'POST' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      !statusFixture
+    )
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => {
+      body += String(chunk);
+    });
+    req.on('end', () => {
+      const payload = JSON.parse(body);
+      if (payload.p_admin_user_id !== id || payload.p_project_id !== id)
+        return json({}, 403);
+      if (payload.p_expected_revision !== statusFixture?.revision)
+        return json({ kind: 'stale' });
+      statusFixture = { status: payload.p_target, revision: 1 };
+      return json({
+        kind: 'ok',
+        status: statusFixture.status,
+        revision: statusFixture.revision,
+      });
+    });
+    return;
+  }
+  if (url.pathname === '/rest/v1/project_status_events') {
+    if (
+      url.searchParams.get('project_id') !== 'eq.' + id ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      !statusFixture
+    )
+      return json({}, 503);
+    return json(
+      statusFixture.revision
+        ? [
+            {
+              revision: 1,
+              from_status: 'new',
+              to_status: 'reviewed',
+              admin_user_id: id,
+              changed_at: '2026-12-19T13:00:00Z',
+              reason: null,
+              archive_override: false,
+            },
+          ]
+        : []
+    );
+  }
   if (url.pathname === '/rest/v1/projects') {
     if (
       req.method === 'POST' &&
@@ -123,7 +175,8 @@ const stub = createServer((req, res) => {
         {
           id: filter.slice(3),
           lead_id: fixtureLead.id,
-          status: 'new',
+          status: statusFixture?.status ?? 'new',
+          status_revision: statusFixture?.revision,
           created_at: '2026-12-19T13:00:00Z',
           updated_at: '2026-12-20T13:00:00Z',
           admin_notes: '<script>private-note</script>',
@@ -141,7 +194,8 @@ const stub = createServer((req, res) => {
         {
           id,
           lead_id: fixtureLead.id,
-          status: 'new',
+          status: statusFixture?.status ?? 'new',
+          status_revision: statusFixture?.revision,
           created_at: '2026-12-19T13:00:00Z',
           updated_at: '2026-12-19T13:00:00Z',
           lead: fixtureLead,
@@ -497,4 +551,47 @@ test('admin creates a project from its inquiry and repeated requests open the sa
     }
   );
   expect(absent.status()).toBe(404);
+});
+
+test('verified admin saves a project status and can see the audit event', async ({
+  context,
+  page,
+  request,
+}) => {
+  statusFixture = { status: 'new', revision: 0 };
+  const path = base + '/admin/projects/' + id;
+  const before = statusCalls;
+  const denied = await request.post(path + '/status', {
+    headers: { Cookie: cookie('member'), Origin: base },
+    form: { from: 'new', to: 'reviewed', revision: '0' },
+    maxRedirects: 0,
+  });
+  expect(denied.status()).toBe(403);
+  const external = await request.post(path + '/status', {
+    headers: { Cookie: cookie('admin'), Origin: 'https://other.example.test' },
+    form: { from: 'new', to: 'reviewed', revision: '0' },
+    maxRedirects: 0,
+  });
+  expect(external.status()).toBe(403);
+  expect(statusCalls).toBe(before);
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  await page.goto(path);
+  const status = page.getByLabel('New status');
+  await status.selectOption('reviewed');
+  await page.getByRole('button', { name: 'Save status' }).click();
+  await expect(page.getByRole('status')).toHaveText('Project status saved.');
+  await expect(page.getByText('New → Reviewed')).toBeVisible();
+  expect(statusCalls).toBe(before + 1);
+  const stale = await request.post(path + '/status', {
+    headers: { Cookie: cookie('admin'), Origin: base },
+    form: { from: 'new', to: 'reviewed', revision: '0' },
+    maxRedirects: 0,
+  });
+  expect(stale.status()).toBe(303);
+  expect(stale.headers().location).toBe(
+    '/admin/projects/' + id + '?statusChange=stale'
+  );
+  statusFixture = null;
 });
