@@ -373,7 +373,7 @@ Implement the admin project board view with server-side data fetching, filters, 
 **RT:**
 **QA:** No admin project board or admin project API exists in `main` as of the 2026-08-12 audit.
 
-**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. The ADM-007 production schema gate passed on 20 Dec 2026. The ADM-003 integration fixture now checks that the board reads projects only after the refreshed session and admin role are verified; denied requests must not read projects. Local Playwright verification against the built site passed all 12 admin-access checks on desktop Chromium and Pixel 5. Fresh project board CI and post-merge production validation remain open.
+**Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. The ADM-007 production schema gate passed on 20 Dec 2026. The ADM-003 integration fixture now checks that the board reads projects only after the refreshed session and admin role are verified; denied requests must not read projects. Local Playwright verification against the built site passed all 12 admin-access checks on desktop Chromium and Pixel 5. PR #74 CI run 50580117712 passed quality gates, clean-database migrations/RLS and Playwright. The PR is ready for review, not merged; post-merge production validation remains open. The board does not create projects from new inquiries.
 
 - [ ] Task ID: ADM-004
 
@@ -568,7 +568,7 @@ Add automated smoke tests covering admin login protection, invalid status transi
 2. Verify the existing ADM-003 authentication helpers, middleware, login/logout/me endpoints, and protected `/admin/*` behavior.
 3. Implement ADM-007 before the admin project UI so the canonical `projects` and `project_messages` schema, migrations, RLS, and service-role access model exist first.
 4. Implement ADM-004 project board using the protected server-side API.
-5. Implement ADM-005 project detail, lifecycle transitions, and transition audit metadata.
+5. Build an admin-only action to create or open a project from an inquiry before releasing editable lifecycle status. Use the existing unique inquiry relationship to make repeated or concurrent requests return the same project. Keep the original inquiry unchanged and send no email. Then complete ADM-005 status changes: enforce the documented transitions server-side and persist each change and its audit event in one transaction. Test stale updates, rejected transitions, and retries with synthetic records.
 6. Implement ADM-006 stored client messaging and Resend-backed admin communication flow.
 7. Implement ADM-008 automated admin access and status-transition coverage.
 8. Create the missing content review checklist and then mark that Phase 6 item complete.
