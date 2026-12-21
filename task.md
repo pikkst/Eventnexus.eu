@@ -555,7 +555,7 @@ Add automated smoke tests covering admin login protection, invalid status transi
 **EST:** 3 SP
 
 **RT:**
-**QA:** No admin access/status-transition test suite exists in `main` as of the 2026-08-12 audit.
+**Ready for review (21 Dec 2026):** The existing admin access suite covers anonymous redirects and non-admin 403 responses. ADM-008 adds coverage for disallowed status transitions, unknown states and invalid revisions: HTTP 400, no write RPC and no change to project or audit history. The allowed-flow test now checks the actual synthetic write and audit record and that a stale retry adds no second event. All 18 targeted Playwright cases passed with synthetic credentials; lint and the Astro check passed. No production migration or live data change is included.
 
 - [ ] Task ID: ADM-008
 

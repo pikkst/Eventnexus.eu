@@ -68,6 +68,11 @@ export const POST: APIRoute = async ({ locals, params, request }) => {
     return new Response('Forbidden', { status: 403, headers });
   if (result === 'not_found')
     return new Response('Project not found.', { status: 404, headers });
+  if (result === 'invalid_transition')
+    return new Response('This status change is not allowed.', {
+      status: 400,
+      headers,
+    });
   return new Response(null, {
     status: 303,
     headers: {
