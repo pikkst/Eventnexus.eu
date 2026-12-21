@@ -1,5 +1,4 @@
 -- Local/CI fixture only. Roll back after checking the real Postgres boundary.
-BEGIN;
 DO $$
 DECLARE
   admin_id uuid := gen_random_uuid();
@@ -67,6 +66,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.projects WHERE id = rollback_id AND status = 'new' AND status_revision = 0)
   THEN RAISE EXCEPTION 'Status write survived failed audit insert'; END IF;
   RESET ROLE;
+  RAISE SQLSTATE 'PZ014' USING MESSAGE = 'ADM-005 fixture rollback';
+EXCEPTION WHEN SQLSTATE 'PZ014' THEN
   RAISE NOTICE 'ADM-005 status, audit, revision, permissions and rollback checks passed';
 END $$;
-ROLLBACK;
