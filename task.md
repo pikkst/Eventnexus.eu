@@ -41,7 +41,6 @@ This status was audited against the actual `main` branch implementation, version
 - ADM-005 admin project detail and status management.
 - ADM-006 admin client messaging UI/API.
 - ADM-008 admin smoke tests and status-transition tests.
-- A dedicated content review checklist in Phase 6.
 
 ### Ongoing rather than one-time complete
 
@@ -580,7 +579,7 @@ Add automated smoke tests covering admin login protection, invalid status transi
 - [x] Add linting and formatting.
 - [x] Add smoke tests for critical pages.
 - [x] Add accessibility checks.
-- [ ] Add a dedicated content review checklist.
+- [x] Add a dedicated [content review checklist](content-review-checklist.md).
 - [x] Add release checklist.
 - [x] Add CI quality gates and end-to-end coverage for critical flows.
 - [x] Add production-like Playwright execution with desktop and mobile Chromium coverage.
@@ -609,5 +608,5 @@ Add automated smoke tests covering admin login protection, invalid status transi
 5. Build an admin-only action to create or open a project from an inquiry before releasing editable lifecycle status. Use the existing unique inquiry relationship to make repeated or concurrent requests return the same project. Keep the original inquiry unchanged and send no email. Then complete ADM-005 status changes: enforce the documented transitions server-side and persist each change and its audit event in one transaction. Test stale updates, rejected transitions, and retries with synthetic records.
 6. Implement ADM-006 stored client messaging and Resend-backed admin communication flow.
 7. Implement ADM-008 automated admin access and status-transition coverage.
-8. Create the missing content review checklist and then mark that Phase 6 item complete.
+8. Use the [content review checklist](content-review-checklist.md) for future public-content changes.
 9. Add payment-provider planning when paid service products become concrete enough to choose a provider and checkout model.

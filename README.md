@@ -21,6 +21,7 @@ Build the foundation for the Eventnexus corporate platform, starting with clear 
 - `task.md` - staged execution plan
 - `product-definition.md` - purpose of the first public website
 - `proof-points.md` - initial portfolio and proof-point candidates
+- [Content review checklist](content-review-checklist.md) - multilingual public content and preview checks
 - `homepage-copy.md` - first homepage copy draft
 - `service-page-copy.md` - first services page copy draft
 - `contact-lead-flow.md` - first structured project request and lead-capture flow
