@@ -1,0 +1,231 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import type { AdminSession } from '../../../lib/auth/session';
+import {
+  boardHref,
+  boardLabel,
+  choices,
+  filterLabels,
+  readProjectBoard,
+  type FilterKey,
+} from '../../../lib/admin/project-board';
+
+export const prerender = false;
+const { admin } = Astro.locals as { admin?: AdminSession };
+if (admin?.role !== 'admin' || !admin.user?.id)
+  return new Response(null, {
+    status: 302,
+    headers: { Location: '/admin/login', 'Cache-Control': 'no-store' },
+  });
+const result = await readProjectBoard(admin, Astro.url.searchParams);
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+if (result.kind === 'invalid_filters') Astro.response.status = 400;
+const filterKeys = Object.keys(choices) as FilterKey[];
+const fmt = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeZone: 'UTC',
+});
+const date = (value: string) => fmt.format(new Date(value));
+---
+
+<BaseLayout
+  title="Admin workspace"
+  description="EventNexus project board"
+  locale="en"
+>
+  <section class="mx-auto max-w-7xl px-5 py-10 sm:px-8">
+    <p class="text-sm font-medium text-slate-600">Admin workspace</p>
+    <h1 class="mt-1 text-3xl font-semibold text-slate-900">Projects</h1>
+    <p class="mt-2 text-slate-600">
+      Track projects already created. New submissions stay in the inquiry inbox.
+    </p>
+    <a
+      class="mt-4 inline-block font-semibold text-primary underline"
+      href="/admin/leads">View project inquiries</a
+    >
+
+    <form
+      method="get"
+      action="/admin/projects"
+      class="mt-7 grid gap-3 rounded border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      {
+        filterKeys.map((key) => (
+          <div class="flex flex-col gap-1 text-sm font-medium">
+            <label for={`filter-${key}`}>{filterLabels[key]}</label>
+            <select
+              id={`filter-${key}`}
+              name={key}
+              class="min-w-0 rounded border border-slate-400 px-2 py-2"
+            >
+              <option value="">All</option>
+              {Object.entries(choices[key]).map(([value, label]) => (
+                <option
+                  value={value}
+                  selected={
+                    result.kind === 'ok' && result.filters[key] === value
+                  }
+                >
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))
+      }
+      <label class="flex flex-col gap-1 text-sm font-medium"
+        >Created from (UTC)
+        <input
+          type="date"
+          name="from"
+          value={result.kind === 'ok' ? result.filters.from : ''}
+          class="min-w-0 rounded border border-slate-400 px-2 py-2"
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium"
+        >Created through (UTC)
+        <input
+          type="date"
+          name="to"
+          value={result.kind === 'ok' ? result.filters.to : ''}
+          class="min-w-0 rounded border border-slate-400 px-2 py-2"
+        />
+      </label>
+      <div class="flex flex-wrap items-end gap-3 sm:col-span-2">
+        <button
+          class="rounded bg-primary px-4 py-2 font-semibold text-white"
+          type="submit">Apply filters</button
+        >
+        <a
+          class="px-2 py-2 font-semibold text-primary underline"
+          href="/admin/projects">Clear filters</a
+        >
+      </div>
+    </form>
+
+    {
+      result.kind === 'invalid_filters' ? (
+        <p role="alert" class="mt-6 text-red-900">
+          Check the filter values and date range.
+        </p>
+      ) : result.kind !== 'ok' ? (
+        <p
+          role="alert"
+          class="mt-6 rounded border border-amber-300 bg-amber-50 p-4"
+        >
+          The project board is unavailable. You can still{' '}
+          <a class="underline" href="/admin/leads">
+            review incoming inquiries
+          </a>
+          .
+        </p>
+      ) : result.rows.length === 0 ? (
+        <p class="mt-6">
+          No projects on this page. Try clearing filters, or open the inquiry
+          inbox for new submissions.
+        </p>
+      ) : (
+        <>
+          <table class="mt-7 hidden w-full table-fixed text-left text-sm lg:table">
+            <caption class="sr-only">Projects, dates displayed in UTC</caption>
+            <thead class="bg-slate-100">
+              <tr>
+                {[
+                  'Project',
+                  'Lead',
+                  'Type',
+                  'Status',
+                  'Timeline',
+                  'Budget',
+                  'Created',
+                  'Updated',
+                ].map((h) => (
+                  <th scope="col" class="p-3">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200">
+              {result.rows.map((row) => (
+                <tr>
+                  {[
+                    <a
+                      class="font-semibold text-primary underline"
+                      href={`/admin/projects/${row.id}`}
+                    >
+                      {row.title || 'Untitled project'}
+                    </a>,
+                    row.leadName || 'Not linked',
+                    boardLabel('type', row.type),
+                    boardLabel('status', row.status),
+                    boardLabel('timeline', row.timeline),
+                    boardLabel('budget', row.budget),
+                    date(row.createdAt),
+                    date(row.updatedAt),
+                  ].map((value) => (
+                    <td class="break-words p-3 align-top">{value}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul class="mt-6 space-y-3 lg:hidden">
+            {result.rows.map((row) => (
+              <li class="rounded border border-slate-200 bg-white p-4">
+                <h2 class="break-words text-lg font-semibold">
+                  <a
+                    class="text-primary underline"
+                    href={`/admin/projects/${row.id}`}
+                  >
+                    {row.title || 'Untitled project'}
+                  </a>
+                </h2>
+                <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+                  {Object.entries({
+                    Lead: row.leadName || 'Not linked',
+                    Type: boardLabel('type', row.type),
+                    Status: boardLabel('status', row.status),
+                    Timeline: boardLabel('timeline', row.timeline),
+                    Budget: boardLabel('budget', row.budget),
+                    Created: date(row.createdAt),
+                    Updated: date(row.updatedAt),
+                  }).map(([label, value]) => (
+                    <div class="min-w-0">
+                      <dt class="font-semibold">{label}</dt>
+                      <dd class="break-words">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+        </>
+      )
+    }
+    {
+      result.kind === 'ok' && (result.filters.page > 1 || result.hasNext) && (
+        <nav class="mt-6 flex items-center gap-4" aria-label="Project pages">
+          {result.filters.page > 1 && (
+            <a
+              class="text-primary underline"
+              href={boardHref(result.filters, result.filters.page - 1)}
+            >
+              Previous page
+            </a>
+          )}
+          <span>Page {result.filters.page}</span>
+          {result.hasNext && (
+            <a
+              class="text-primary underline"
+              href={boardHref(result.filters, result.filters.page + 1)}
+            >
+              Next page
+            </a>
+          )}
+        </nav>
+      )
+    }
+  </section>
+</BaseLayout>

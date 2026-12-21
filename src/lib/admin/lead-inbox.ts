@@ -34,7 +34,8 @@ function isInboxLead(value: unknown): value is InboxLead {
 /** Read the original intake rows only after server-side role resolution. */
 export async function readLeadInbox(
   admin: AdminSession | null | undefined,
-  rawReference: string | null
+  rawReference: string | null,
+  limit = INBOX_LIMIT
 ): Promise<InboxResult> {
   if (admin?.role !== 'admin' || !admin.user?.id) return { kind: 'forbidden' };
 
@@ -55,7 +56,7 @@ export async function readLeadInbox(
     const { data, error } = await query
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
-      .limit(reference ? 1 : INBOX_LIMIT);
+      .limit(reference ? 1 : Math.min(INBOX_LIMIT, limit));
 
     if (error || !Array.isArray(data) || !data.every(isInboxLead)) {
       return { kind: 'unavailable' };
