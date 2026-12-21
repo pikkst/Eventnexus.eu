@@ -475,6 +475,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **Production checkpoint (21 Dec 2026):** The approved delivery lease migration from #80 (repository version 20261221161433, blob df9401b3) was applied once and is recorded as 20261221174421. RLS is enabled, anonymous and authenticated users cannot read delivery rows, and claim execution remains service-role only. One new purpose-labelled internal draft was saved unsent on the existing synthetic project. The test switch is still off; no send has been attempted. Do not reapply the migration SQL.
 
+**Production smoke checkpoint (21 Dec 2026):** The authenticated UI emitted one request for the approved internal draft, but no delivery row or Supabase claim RPC request was recorded. No email was dispatched. All four temporary test settings were removed; a successful same-SHA deployment and disappearance of the test action confirmed rollback. A local Wrangler Worker reproduced the defect: an empty HTTP POST can have a non-null stream with no bytes. The smoke handler now accepts this empty-stream form and refuses content without buffering it. Do not retry production without new scope confirmation and a green build.
+
 - [ ] Task ID: ADM-006
 
 ---

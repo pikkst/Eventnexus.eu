@@ -11,7 +11,29 @@ type AttemptResult = Awaited<ReturnType<typeof attemptDraftDelivery>>;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const email = /^[^\s@<>]+@[^\s@<>]+$/u;
 
-/** Server-side opt-in for one fixture. No HTTP entry point uses this yet. */
+/** Empty HTTP POSTs can arrive in Cloudflare Workers as zero-byte streams. */
+export async function hasEmptyProjectMailTestBody(
+  request: Request
+): Promise<boolean> {
+  const body = request.body;
+  if (!body) return true;
+  try {
+    const reader = body.getReader();
+    try {
+      const first = await reader.read();
+      if (first.done) return true;
+      // Refuse the first chunk without buffering inputs or awaiting the remainder.
+      void reader.cancel().catch(() => undefined);
+      return false;
+    } finally {
+      reader.releaseLock();
+    }
+  } catch {
+    return false;
+  }
+}
+
+/** Server-side opt-in for one fixture. */
 export function readProjectMailTestGate(
   env: Readonly<Record<string, string | undefined>>
 ): TestGate | null {

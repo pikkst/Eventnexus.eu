@@ -98,6 +98,15 @@ const stub = createServer((req, res) => {
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
   }
+  if (url.pathname === '/rest/v1/rpc/claim_project_message_delivery') {
+    // Never return a claim: an integration test cannot reach the real provider.
+    return json(
+      req.method === 'POST' && req.headers.apikey === 'synthetic-server-key'
+        ? { kind: 'unavailable' }
+        : {},
+      req.method === 'POST' ? 200 : 403
+    );
+  }
   if (url.pathname === '/rest/v1/rpc/save_project_message_draft') {
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
       return json({}, 403);
@@ -282,6 +291,8 @@ test.beforeAll(async () => {
     EVENTNEXUS_PROJECT_MAIL_TEST_PROJECT: id,
     EVENTNEXUS_PROJECT_MAIL_TEST_DRAFT: smokeId,
     EVENTNEXUS_PROJECT_MAIL_TEST_RECIPIENT: fixtureLead.email,
+    RESEND_API_KEY: 'synthetic-only-key',
+    RESEND_FROM_EMAIL: 'sender@example.test',
     ASTRO_TELEMETRY_DISABLED: '1',
     NO_PROXY: '127.0.0.1,localhost',
     no_proxy: '127.0.0.1,localhost',
@@ -850,4 +861,27 @@ test('configured smoke button submits only its exact draft after review', async 
   );
   await expect(button).toBeDisabled();
   expect(hits).toBe(1);
+});
+
+test('configured route passes the empty POST to storage but refuses request bytes', async ({
+  request,
+}) => {
+  test.skip(!testUiConfigured, 'Run with EVENTNEXUS_TEST_SMOKE_UI=1');
+  const url =
+    base + '/admin/projects/' + id + '/messages/' + smokeId + '/test-send';
+  const headers = {
+    cookie: cookie('admin'),
+    origin: base,
+    'x-eventnexus-confirm': 'send-test-draft',
+  };
+  const path = '/rest/v1/rpc/claim_project_message_delivery';
+  const prior = calls.length;
+  const rejected = await request.post(url, { headers, data: '{}' });
+  expect(rejected.status()).toBe(400);
+  expect(await rejected.json()).toEqual({ kind: 'confirmation_required' });
+  expect(calls.slice(prior)).not.toContain(path);
+  const passed = await request.post(url, { headers });
+  expect(passed.status()).toBe(503);
+  expect(await passed.json()).toEqual({ kind: 'unavailable' });
+  expect(calls.slice(prior).filter((call) => call === path)).toHaveLength(1);
 });

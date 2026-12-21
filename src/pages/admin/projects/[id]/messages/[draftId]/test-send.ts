@@ -3,6 +3,7 @@ import type { AdminSession } from '../../../../../../lib/auth/session';
 import { createProjectDeliveryStore } from '../../../../../../lib/admin/project-delivery-rpc';
 import {
   attemptConfiguredProjectMailTest,
+  hasEmptyProjectMailTestBody,
   readProjectMailTestGate,
 } from '../../../../../../lib/admin/project-mail-test-gate';
 import { createBoundedResendDraftProvider } from '../../../../../../lib/resend/project-drafts';
@@ -37,7 +38,7 @@ export const POST: APIRoute = async ({ locals, params, request }) => {
     return reply('unavailable', 404);
   if (
     request.headers.get('x-eventnexus-confirm') !== 'send-test-draft' ||
-    request.body !== null
+    !(await hasEmptyProjectMailTestBody(request))
   )
     return reply('confirmation_required', 400);
   const apiKey = process.env.RESEND_API_KEY;
