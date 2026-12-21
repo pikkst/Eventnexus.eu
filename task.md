@@ -451,6 +451,10 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 **RT:**
 **QA:** No admin project messaging API/UI exists in `main` as of the 2026-08-12 audit.
 
+**In progress (21 Dec 2026):** The protected project detail has a local-only composer with five templates, custom text and a plain-text preview. Changing the selection does not replace the draft until the admin presses the template button. The draft is not saved or sent. The focused desktop and 390px mobile Playwright checks passed against a synthetic upstream; template selection, custom text, safe preview and the absence of writes were verified. The next slice must bind the recipient to the linked inquiry server-side, persist the exact submitted text before delivery, and keep failed or uncertain provider outcomes visible in history without automatically resending. Test with a synthetic provider; no live email is part of this slice.
+
+**In progress (21 Dec 2026):** The local admin-only draft endpoint now stores the exact message and associates it with the linked inquiry, without accepting a recipient from the client. Matching retries reuse the same row; changed content with the same intent is rejected. PostgreSQL 17 applied all migrations and the ADM-007, ADM-005, and ADM-006 SQL fixtures passed through the Supabase CLI. Four focused desktop/mobile Playwright checks passed with a synthetic upstream. No production migration, draft button, or mail-provider call is included in this slice.
+
 - [ ] Task ID: ADM-006
 
 ---

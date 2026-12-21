@@ -44,6 +44,7 @@ const fixtureLead = {
 };
 
 const calls: string[] = [];
+const drafts = new Map<string, string>();
 let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
@@ -94,6 +95,25 @@ const stub = createServer((req, res) => {
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
+  }
+  if (url.pathname === '/rest/v1/rpc/save_project_message_draft') {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => {
+      body += String(chunk);
+    });
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      if (row.p_actor_id !== id || row.p_sender !== email)
+        return json('forbidden');
+      if (row.p_project_id !== id) return json('not_found');
+      const old = drafts.get(row.p_intent_id);
+      if (old && old !== body) return json('conflict');
+      drafts.set(row.p_intent_id, body);
+      return json('saved');
+    });
+    return;
   }
   if (url.pathname === '/rest/v1/rpc/change_project_status') {
     statusCalls += 1;
@@ -482,6 +502,54 @@ test('project detail renders contact, scope, assets and saved history, with no e
   ).toBe(true);
 });
 
+test('client composer previews safe text without sending or storing', async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const writes: string[] = [];
+  page.on('request', (req) => {
+    if (!['GET', 'HEAD'].includes(req.method())) writes.push(req.url());
+  });
+  await page.goto(base + '/admin/projects/' + id);
+  const composer = page.getByRole('region', { name: 'Draft a client message' });
+  const subject = composer.getByLabel('Message subject');
+  const body = composer.getByLabel('Message body');
+  const picker = composer.getByLabel('Message template');
+  const apply = composer.getByRole('button', {
+    name: 'Use template (replaces draft)',
+  });
+  const preview = composer.getByRole('button', { name: 'Preview message' });
+  await expect(picker.locator('option')).toHaveCount(6);
+  await expect(preview).toBeDisabled();
+  await picker.selectOption('acknowledgment');
+  await apply.click();
+  await expect(subject).toHaveValue('We received your project inquiry');
+  await preview.click();
+  await expect(composer.getByRole('status')).toContainText(
+    'Thank you for telling us about your project.'
+  );
+  await picker.selectOption('delivery_notification');
+  await expect(subject).toHaveValue('We received your project inquiry');
+  await picker.selectOption('');
+  await expect(apply).toBeDisabled();
+  await subject.fill('Synthetic follow-up');
+  await body.fill('<b>Plain text only</b>');
+  await expect(composer.getByRole('status')).toBeHidden();
+  await preview.click();
+  await expect(composer.getByRole('status')).toContainText(
+    '<b>Plain text only</b>'
+  );
+  await expect(composer.getByRole('status').locator('b')).toHaveCount(0);
+  await expect(composer.getByRole('button', { name: /send/i })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await page.reload();
+  await expect(subject).toHaveValue('');
+});
 test('missing project does not query history, and unavailable history is not reported as empty', async ({
   request,
 }) => {
@@ -594,4 +662,56 @@ test('verified admin saves a project status and can see the audit event', async 
     '/admin/projects/' + id + '?statusChange=stale'
   );
   statusFixture = null;
+});
+
+test('only same-origin admins can save an unsent draft; matching replays reuse the ID', async ({
+  request,
+}) => {
+  const addr = base + '/admin/projects/' + id + '/messages';
+  const intent = '4775d940-d417-45cc-8a45-495e5c52cb64';
+  const form = {
+    id: intent,
+    type: 'custom',
+    subject: 'Test subject',
+    body: 'Exact synthetic body',
+  };
+  const headers = { origin: base, cookie: cookie('admin') };
+  const count = drafts.size;
+  const external = await request.post(addr, {
+    headers: { ...headers, origin: 'https://other.example.test' },
+    form,
+  });
+  expect(external.status()).toBe(403);
+  const viewer = await request.post(addr, {
+    headers: { ...headers, cookie: cookie('member') },
+    form,
+  });
+  expect(viewer.status()).toBe(403);
+  const recipient = await request.post(addr, {
+    headers,
+    form: { ...form, email: 'wrong@example.test' },
+  });
+  expect(recipient.status()).toBe(400);
+  const unsupported = await request.post(addr, {
+    headers,
+    form: { ...form, type: 'other' },
+  });
+  expect(unsupported.status()).toBe(400);
+  expect(drafts.size).toBe(count);
+  const results = await Promise.all([
+    request.post(addr, { headers, form }),
+    request.post(addr, { headers, form }),
+  ]);
+  for (const result of results) {
+    expect(result.status()).toBe(200);
+    expect(await result.json()).toEqual({ kind: 'saved', id: intent });
+    expect(result.headers()['cache-control']).toBe('no-store');
+  }
+  expect(drafts.size).toBe(count + 1);
+  const conflict = await request.post(addr, {
+    headers,
+    form: { ...form, body: 'Changed' },
+  });
+  expect(conflict.status()).toBe(409);
+  expect(drafts.size).toBe(count + 1);
 });

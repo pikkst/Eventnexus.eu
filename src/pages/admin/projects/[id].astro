@@ -1,4 +1,5 @@
 ---
+import ProjectMessageComposer from '../../../components/ProjectMessageComposer.astro';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { boardLabel } from '../../../lib/admin/project-board';
 import { readProjectDetail } from '../../../lib/admin/project-detail';
@@ -254,6 +255,7 @@ if (lead) {
                 )}
               </section>
             )}
+            {lead?.email?.trim() && <ProjectMessageComposer />}
             <section class="rounded border border-slate-200 bg-white p-5">
               <h2 class="text-lg font-semibold">Communication history</h2>
               {history?.kind !== 'ok' ? (
