@@ -457,6 +457,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The project detail now offers an explicit Save draft action after preview. When the result is uncertain, it keeps the original payload and intent ID for a same-tab retry. A confirmed save can be viewed in communication history and is marked as not sent by email. Six desktop and 390px mobile Playwright cases passed with a synthetic upstream, including a simulated lost response after saving, retry with one row, and history. This does not enable sending. The next slice must distinguish provider acceptance, delivery and uncertain responses; test response loss and deduplication-window expiry with a fake provider before any live send.
 
+**In progress (21 Dec 2026):** The delivery guard is a local, dependency-injected module, not a live endpoint or worker. It requires an authorized durable claim with frozen recipient/content; a retry uses the same server-derived intent key. It keeps acceptance (with provider ID), rejection, and uncertain outcomes distinct and never calls the provider after the conservative retry window. Five fake-provider tests passed for lost replies, expiry, provider rejection, unavailable storage, and concurrent attempts. Before wiring a provider, implement the atomic claim/settlement store, actor/recipient checks and versioned webhook reconciliation. Use provider delivery evidence before displaying Delivered.
+
 - [ ] Task ID: ADM-006
 
 ---
