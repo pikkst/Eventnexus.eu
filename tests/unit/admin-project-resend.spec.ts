@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { hasEmptyProjectMailTestBody } from '../../src/lib/admin/project-mail-test-gate';
 import type { CreateEmailResponse, ErrorResponse } from 'resend';
 import {
   createBoundedResendDraftProvider,
@@ -129,4 +130,38 @@ test('a bounded Resend transport loss is unknown and does not retry', async () =
     kind: 'unknown',
   });
   expect(calls).toBe(1);
+});
+
+test('only zero-byte POST bodies are valid, including the empty Worker stream', async () => {
+  const url = 'https://app.example.test/admin/smoke';
+  expect(
+    await hasEmptyProjectMailTestBody(new Request(url, { method: 'POST' }))
+  ).toBe(true);
+  const empty = new Response(
+    new ReadableStream({
+      start(c) {
+        c.close();
+      },
+    })
+  );
+  const workerShape = { body: empty.body } as Request;
+  expect(workerShape.body).not.toBeNull();
+  expect(await hasEmptyProjectMailTestBody(workerShape)).toBe(true);
+  for (const body of ['{}', ' ', 'x'.repeat(10000)]) {
+    expect(
+      await hasEmptyProjectMailTestBody(
+        new Request(url, { method: 'POST', body })
+      )
+    ).toBe(false);
+  }
+  const broken = new Response(
+    new ReadableStream({
+      start(c) {
+        c.error(new Error('read failed'));
+      },
+    })
+  );
+  expect(
+    await hasEmptyProjectMailTestBody({ body: broken.body } as Request)
+  ).toBe(false);
 });
