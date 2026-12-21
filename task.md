@@ -422,6 +422,10 @@ Implement the project detail page showing lead data, internal notes, status trac
 
 ### ADM-006: Implement admin client messaging API and UI shell
 
+**Production smoke (21 Dec 2026):** After [#86](https://github.com/pikkst/Eventnexus.eu/pull/86) and green main CI, exactly one approved retry reached the test inbox. Resend reported delivery and the test inbox independently confirmed arrival. The single-draft gate was removed and the production send button was verified absent. No customer sending was enabled.
+
+**In progress (21 Dec 2026):** Project history distinguishes saved drafts, a started send, Resend acceptance, rejection and unknown outcomes using the existing delivery rows. It never presents provider acceptance as delivery. Persisting verified, per-recipient Resend delivery events and surfacing their final outcomes are separate next work.
+
 ### Task Description
 
 Implement the messaging API and a minimal admin messaging UI for sending templated and custom client messages.

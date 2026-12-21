@@ -67,6 +67,19 @@ type Project = Record<
   project_value_estimate: number | null;
   lead: Lead | null;
 };
+export const projectEmailStatusLabels = {
+  accepted: 'Accepted by Resend; delivery not confirmed',
+  claimed: 'Send started; outcome not confirmed',
+  rejected: 'Send rejected',
+  unknown: 'Sending outcome unknown',
+  unavailable: 'Email status unavailable',
+  not_sent: 'Not sent by email',
+  legacy_sent: 'Sent by email; delivery not confirmed',
+} as const;
+
+type TransportState = 'accepted' | 'claimed' | 'rejected' | 'unknown';
+type EmailStatus = keyof typeof projectEmailStatusLabels;
+
 type Message = {
   id: string;
   created_at: string;
@@ -74,6 +87,7 @@ type Message = {
   subject: string;
   body: string;
   sent_via_email: boolean;
+  emailStatus: EmailStatus | null;
 };
 type History =
   | { kind: 'ok'; messages: Message[]; hasMore: boolean }
@@ -155,6 +169,46 @@ function decodeProject(value: unknown, id: string): Project | null {
   };
 }
 
+async function readTransportStates(
+  client: ReturnType<typeof getSupabaseServerClient>,
+  messages: readonly Message[]
+): Promise<Map<string, TransportState> | null> {
+  const ids = new Set(
+    messages
+      .filter((message) => message.sender_type === 'admin')
+      .map(({ id }) => id)
+  );
+  const states = new Map<string, TransportState>();
+  if (ids.size === 0) return states;
+
+  try {
+    const { data, error } = await client
+      .from('project_message_deliveries')
+      .select('message_id,state')
+      .in('message_id', [...ids])
+      .limit(ids.size);
+    if (error || !Array.isArray(data) || data.length > ids.size) return null;
+    for (const value of data) {
+      const row = record(value);
+      if (
+        !row ||
+        typeof row.message_id !== 'string' ||
+        !ids.has(row.message_id) ||
+        states.has(row.message_id) ||
+        (row.state !== 'accepted' &&
+          row.state !== 'claimed' &&
+          row.state !== 'rejected' &&
+          row.state !== 'unknown')
+      )
+        return null;
+      states.set(row.message_id, row.state);
+    }
+    return states;
+  } catch {
+    return null;
+  }
+}
+
 async function readHistory(
   client: ReturnType<typeof getSupabaseServerClient>,
   id: string
@@ -194,11 +248,27 @@ async function readHistory(
         subject,
         body,
         sent_via_email,
+        emailStatus: null,
       });
+    }
+    const visible = messages.slice(0, limit);
+    const states = await readTransportStates(client, visible);
+    for (const message of visible) {
+      if (message.sender_type !== 'admin') {
+        message.emailStatus = message.sent_via_email ? 'legacy_sent' : null;
+      } else {
+        message.emailStatus =
+          states?.get(message.id) ??
+          (message.sent_via_email
+            ? 'legacy_sent'
+            : states === null
+              ? 'unavailable'
+              : 'not_sent');
+      }
     }
     return {
       kind: 'ok',
-      messages: messages.slice(0, limit),
+      messages: visible,
       hasMore: messages.length > limit,
     };
   } catch {

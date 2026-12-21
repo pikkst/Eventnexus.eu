@@ -51,6 +51,8 @@ let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
 let statusCalls = 0;
+const transportPath = '/rest/v1/project_message_deliveries';
+let transportFixture: string | null = null;
 const stub = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   calls.push(url.pathname);
@@ -234,6 +236,22 @@ const stub = createServer((req, res) => {
       ]);
     return json([]);
   }
+  if (url.pathname === transportPath) {
+    const ids = url.searchParams
+      .get('message_id')
+      ?.match(/^in\.(\(.*\))$/)?.[1];
+    if (
+      req.method !== 'GET' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      url.searchParams.get('select') !== 'message_id,state' ||
+      !ids?.slice(1, -1).split(',').includes(smokeId)
+    )
+      return json({}, 403);
+    if (transportFixture === 'unavailable') return json({}, 403);
+    return json(
+      transportFixture ? [{ message_id: smokeId, state: transportFixture }] : []
+    );
+  }
   if (url.pathname === '/rest/v1/project_messages') {
     const filter = url.searchParams.get('project_id');
     if (
@@ -390,6 +408,7 @@ test('non-admin and unavailable role lookups never reach protected pages', async
   expect(calls.slice(before)).not.toContain('/rest/v1/projects');
   expect(calls.slice(before)).not.toContain('/rest/v1/project_leads');
   expect(calls.slice(before)).not.toContain('/rest/v1/project_messages');
+  expect(calls.slice(before)).not.toContain(transportPath);
 });
 
 test('verified admin reaches the workspace and bypasses the login form', async ({
@@ -591,6 +610,7 @@ test('missing project does not query history, and unavailable history is not rep
   );
   expect(missing.status()).toBe(404);
   expect(calls.slice(before)).not.toContain('/rest/v1/project_messages');
+  expect(calls.slice(before)).not.toContain(transportPath);
   const error = await request.get(base + '/admin/projects/' + historyErrorId, {
     headers,
   });
@@ -792,6 +812,62 @@ test('draft save retries a lost reply using the same intent and appears once in 
   await expect(
     history.getByText('Not sent by email', { exact: false }).first()
   ).toBeVisible();
+});
+
+test('project history distinguishes transport states without claiming delivery', async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const url = base + '/admin/projects/' + id;
+  const labels = [
+    ['claimed', 'Send started; outcome not confirmed'],
+    ['rejected', 'Send rejected'],
+    ['unknown', 'Sending outcome unknown'],
+    ['unavailable', 'Email status unavailable'],
+    ['invalid', 'Email status unavailable'],
+    [null, 'Not sent by email'],
+  ] as const;
+  const before = calls.length;
+  try {
+    transportFixture = 'accepted';
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    const entry = page.locator('#communication-history li').filter({
+      has: page.getByText('Existing message', { exact: true }),
+    });
+    await expect(entry).toContainText(
+      'Accepted by Resend; delivery not confirmed'
+    );
+    await expect(entry).toContainText('Saved in test fixture');
+    await expect(entry).not.toContainText('Not sent by email');
+    await expect(
+      entry.getByRole('button', { name: 'Send test email' })
+    ).toHaveCount(0);
+
+    for (const [state, label] of labels) {
+      transportFixture = state;
+      const response = await context.request.get(url);
+      expect(response.status()).toBe(200);
+      const html = await response.text();
+      expect(html).toContain(label);
+      expect(html).toContain('Saved in test fixture');
+      if (['rejected', 'unavailable', 'invalid'].includes(state ?? ''))
+        expect(html).not.toContain('Confirm one test email');
+    }
+  } finally {
+    transportFixture = null;
+  }
+  expect(
+    calls.slice(before).filter((call) => call === transportPath)
+  ).toHaveLength(labels.length + 1);
+  expect(calls.slice(before)).not.toContain(
+    '/rest/v1/rpc/claim_project_message_delivery'
+  );
 });
 
 test('test-send route is unavailable by default even for a verified admin', async ({

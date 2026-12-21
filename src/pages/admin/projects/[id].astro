@@ -4,7 +4,10 @@ import ProjectMailTestButton from '../../../components/ProjectMailTestButton.ast
 import { readProjectMailTestGate } from '../../../lib/admin/project-mail-test-gate';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { boardLabel } from '../../../lib/admin/project-board';
-import { readProjectDetail } from '../../../lib/admin/project-detail';
+import {
+  projectEmailStatusLabels,
+  readProjectDetail,
+} from '../../../lib/admin/project-detail';
 import { projectStatusOptions } from '../../../lib/admin/project-status';
 import {
   readProjectStatusPanel,
@@ -295,18 +298,22 @@ if (lead) {
                             ? 'Client'
                             : 'Admin'}{' '}
                           · {date(message.created_at)}
-                          {message.sent_via_email
-                            ? ' · Sent by email'
-                            : message.sender_type === 'admin'
-                              ? ' · Not sent by email'
-                              : ''}
+                          {message.emailStatus && (
+                            <>
+                              {' '}
+                              · {projectEmailStatusLabels[message.emailStatus]}
+                            </>
+                          )}
                         </p>
                         <p class="mt-2 whitespace-pre-wrap break-words">
                           {message.body}
                         </p>
                         {testDraft === message.id &&
                           message.sender_type === 'admin' &&
-                          !message.sent_via_email && (
+                          !message.sent_via_email &&
+                          (message.emailStatus === 'not_sent' ||
+                            message.emailStatus === 'unknown' ||
+                            message.emailStatus === 'claimed') && (
                             <ProjectMailTestButton
                               action={`/admin/projects/${project.id}/messages/${message.id}/test-send`}
                             />
