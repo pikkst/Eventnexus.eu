@@ -1,5 +1,9 @@
 import type { AdminSession } from '../auth/session';
 import { getSupabaseServerClient } from '../supabase/server';
+import {
+  projectMailReceiptsEnabled,
+  type ProjectDeliveryReceipt,
+} from '../webhooks/project-delivery-receipt';
 import { choices } from './project-board';
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -69,6 +73,11 @@ type Project = Record<
 };
 export const projectEmailStatusLabels = {
   accepted: 'Accepted by Resend; delivery not confirmed',
+  delivered: 'Accepted by the recipient’s mail server',
+  bounced: 'Delivery bounced',
+  failed: 'Delivery failed',
+  suppressed: 'Suppressed by Resend; not delivered',
+  complained: 'Recipient reported this email as spam',
   claimed: 'Send started; outcome not confirmed',
   rejected: 'Send rejected',
   unknown: 'Sending outcome unknown',
@@ -209,6 +218,48 @@ async function readTransportStates(
   }
 }
 
+async function readReceiptStates(
+  client: ReturnType<typeof getSupabaseServerClient>,
+  states: Map<string, TransportState> | null
+): Promise<Map<string, ProjectDeliveryReceipt['state']>> {
+  const receipts = new Map<string, ProjectDeliveryReceipt['state']>();
+  if (!projectMailReceiptsEnabled() || !states) return receipts;
+  const accepted = new Set(
+    [...states].filter(([, state]) => state === 'accepted').map(([id]) => id)
+  );
+  if (accepted.size === 0) return receipts;
+
+  try {
+    const { data, error } = await client
+      .from('project_message_delivery_receipts')
+      .select('message_id,state')
+      .in('message_id', [...accepted])
+      .limit(accepted.size);
+    if (error || !Array.isArray(data) || data.length > accepted.size)
+      return new Map();
+    for (const value of data) {
+      const row = record(value);
+      if (
+        !row ||
+        typeof row.message_id !== 'string' ||
+        !accepted.has(row.message_id) ||
+        receipts.has(row.message_id) ||
+        (row.state !== 'delivered' &&
+          row.state !== 'bounced' &&
+          row.state !== 'failed' &&
+          row.state !== 'suppressed' &&
+          row.state !== 'complained')
+      )
+        return new Map();
+      receipts.set(row.message_id, row.state);
+    }
+    return receipts;
+  } catch {
+    // Provider acceptance remains visible, but does not imply delivery.
+    return new Map();
+  }
+}
+
 async function readHistory(
   client: ReturnType<typeof getSupabaseServerClient>,
   id: string
@@ -253,11 +304,13 @@ async function readHistory(
     }
     const visible = messages.slice(0, limit);
     const states = await readTransportStates(client, visible);
+    const receipts = await readReceiptStates(client, states);
     for (const message of visible) {
       if (message.sender_type !== 'admin') {
         message.emailStatus = message.sent_via_email ? 'legacy_sent' : null;
       } else {
         message.emailStatus =
+          receipts.get(message.id) ??
           states?.get(message.id) ??
           (message.sent_via_email
             ? 'legacy_sent'

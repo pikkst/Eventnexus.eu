@@ -1,3 +1,4 @@
+import { Webhook } from 'standardwebhooks';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -53,6 +54,15 @@ let statusFixture: { status: string; revision: number } | null = null;
 let statusCalls = 0;
 const transportPath = '/rest/v1/project_message_deliveries';
 let transportFixture: string | null = null;
+const receiptPath = '/rest/v1/project_message_delivery_receipts';
+const receiptRpc = '/rest/v1/rpc/record_project_message_delivery_receipt';
+const receiptsEnabled = process.env.EVENTNEXUS_TEST_RECEIPTS_UI !== '0';
+const receiptProvider = '56761188-7520-42d8-8898-ff6fc54ce618';
+const receiptSecret =
+  'whsec_' + Buffer.from('local-receipt-fixture-key').toString('base64');
+const receiptEvents = new Set<string>();
+let receiptFixture: string | null = null;
+let receiptRpcUnavailable = false;
 const stub = createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   calls.push(url.pathname);
@@ -236,6 +246,63 @@ const stub = createServer((req, res) => {
       ]);
     return json([]);
   }
+  if (url.pathname === '/rest/v1/webhook_events') {
+    return json(
+      req.method === 'POST' ? [] : {},
+      req.method === 'POST' ? 201 : 403
+    );
+  }
+  if (url.pathname === receiptRpc) {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    if (receiptRpcUnavailable) return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => {
+      body += String(chunk);
+    });
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      if (
+        Object.keys(row).sort().join(',') !==
+          'p_event_id,p_occurred_at,p_provider_id,p_recipient,p_state' ||
+        row.p_occurred_at !== '2026-12-21T16:00:00.123456Z'
+      )
+        return json({}, 400);
+      if (receiptEvents.has(row.p_event_id)) return json('duplicate');
+      if (
+        row.p_provider_id !== receiptProvider ||
+        row.p_recipient !== fixtureLead.email
+      )
+        return json('ignored');
+      if (transportFixture !== 'accepted') return json('retry');
+      receiptEvents.add(row.p_event_id);
+      receiptFixture = row.p_state;
+      return json('recorded');
+    });
+    return;
+  }
+  if (url.pathname === receiptPath) {
+    if (
+      req.method !== 'GET' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      url.searchParams.get('select') !== 'message_id,state' ||
+      url.searchParams.get('message_id') !== 'in.(' + smokeId + ')' ||
+      url.searchParams.get('limit') !== '1' ||
+      receiptFixture === 'unavailable'
+    )
+      return json({}, 403);
+    return json(
+      receiptFixture
+        ? [
+            {
+              message_id: receiptFixture === 'unrelated' ? id : smokeId,
+              state:
+                receiptFixture === 'unrelated' ? 'delivered' : receiptFixture,
+            },
+          ]
+        : []
+    );
+  }
   if (url.pathname === transportPath) {
     const ids = url.searchParams
       .get('message_id')
@@ -310,6 +377,11 @@ test.beforeAll(async () => {
     EVENTNEXUS_PROJECT_MAIL_TEST_DRAFT: smokeId,
     EVENTNEXUS_PROJECT_MAIL_TEST_RECIPIENT: fixtureLead.email,
     RESEND_API_KEY: 'synthetic-only-key',
+    RESEND_WEBHOOK_SECRET: receiptSecret,
+    WEBHOOK_TEST_MODE: 'false',
+    EVENTNEXUS_PROJECT_MAIL_RECEIPTS_ENABLED: receiptsEnabled
+      ? 'true'
+      : 'false',
     RESEND_FROM_EMAIL: 'sender@example.test',
     ASTRO_TELEMETRY_DISABLED: '1',
     NO_PROXY: '127.0.0.1,localhost',
@@ -868,6 +940,172 @@ test('project history distinguishes transport states without claiming delivery',
   expect(calls.slice(before)).not.toContain(
     '/rest/v1/rpc/claim_project_message_delivery'
   );
+});
+
+test('verified delivery webhook feeds only the scoped admin history', async ({
+  context,
+  page,
+}) => {
+  test.skip(
+    !receiptsEnabled,
+    'Receipts must be enabled in the synthetic server'
+  );
+  test.setTimeout(90_000);
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const url = base + '/admin/projects/' + id;
+  const before = calls.length;
+  const webhook = new Webhook(receiptSecret);
+  const postReceipt = async (
+    eventId: string,
+    recipient = fixtureLead.email,
+    state = 'delivered'
+  ) => {
+    const data = JSON.stringify({
+      type: 'email.' + state,
+      created_at: '2026-12-21T16:00:00.123456Z',
+      data: {
+        email_id: receiptProvider,
+        to: [recipient],
+        subject: 'Must not be forwarded',
+      },
+    });
+    const date = new Date();
+    return context.request.post(base + '/api/webhooks/resend', {
+      data,
+      headers: {
+        'content-type': 'application/json',
+        'webhook-id': eventId,
+        'webhook-timestamp': String(Math.floor(date.getTime() / 1000)),
+        'webhook-signature': webhook.sign(eventId, date, data),
+      },
+    });
+  };
+  try {
+    expect((await postReceipt('receipt-match')).status()).toBe(503);
+    expect(receiptFixture).toBeNull();
+
+    transportFixture = 'accepted';
+    receiptRpcUnavailable = true;
+    expect((await postReceipt('receipt-match')).status()).toBe(500);
+    receiptRpcUnavailable = false;
+    expect(
+      (await postReceipt('receipt-other', 'other@example.test')).status()
+    ).toBe(200);
+    expect(receiptFixture).toBeNull();
+    expect((await postReceipt('receipt-match')).status()).toBe(200);
+    const duplicate = await postReceipt('receipt-match');
+    expect(await duplicate.json()).toEqual({ ok: true, duplicate: true });
+    expect(
+      (await postReceipt('unsupported', fixtureLead.email, 'opened')).status()
+    ).toBe(200);
+
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    const entry = page.locator('#communication-history li').filter({
+      has: page.getByText('Existing message', { exact: true }),
+    });
+    await expect(entry).toContainText(
+      'Accepted by the recipient’s mail server'
+    );
+    await expect(entry).not.toContainText('delivery not confirmed');
+    await expect(
+      entry.getByRole('button', { name: 'Send test email' })
+    ).toHaveCount(0);
+    expect(await page.content()).not.toContain(receiptProvider);
+    expect(await page.content()).not.toContain('Must not be forwarded');
+
+    for (const [state, label] of [
+      ['bounced', 'Delivery bounced'],
+      ['failed', 'Delivery failed'],
+      ['suppressed', 'Suppressed by Resend; not delivered'],
+      ['complained', 'Recipient reported this email as spam'],
+      ['unavailable', 'Accepted by Resend; delivery not confirmed'],
+      ['unrelated', 'Accepted by Resend; delivery not confirmed'],
+    ]) {
+      receiptFixture = state;
+      const response = await context.request.get(url);
+      expect(response.status()).toBe(200);
+      expect(await response.text()).toContain(label);
+    }
+    const beforeMember = calls.length;
+    expect(
+      (
+        await context.request.get(url, {
+          headers: { Cookie: cookie('member') },
+        })
+      ).status()
+    ).toBe(403);
+    expect(calls.slice(beforeMember)).not.toContain(receiptPath);
+    expect(
+      calls.slice(before).filter((call) => call === receiptRpc)
+    ).toHaveLength(5);
+    expect(
+      calls.slice(before).filter((call) => call === '/rest/v1/webhook_events')
+    ).toHaveLength(1);
+    expect(calls.slice(before)).not.toContain(
+      '/rest/v1/rpc/claim_project_message_delivery'
+    );
+  } finally {
+    transportFixture = null;
+    receiptFixture = null;
+    receiptRpcUnavailable = false;
+    receiptEvents.clear();
+  }
+});
+
+test('disabled receipt projection preserves provider acceptance', async ({
+  context,
+}) => {
+  test.skip(
+    receiptsEnabled,
+    'Receipts must be disabled in the synthetic server'
+  );
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  const before = calls.length;
+  try {
+    transportFixture = 'accepted';
+    receiptFixture = 'delivered';
+    const response = await context.request.get(base + '/admin/projects/' + id);
+    expect(response.status()).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('Accepted by Resend; delivery not confirmed');
+    expect(html).not.toContain('Accepted by the recipient’s mail server');
+    const data = JSON.stringify({
+      type: 'email.delivered',
+      created_at: '2026-12-21T16:00:00.123456Z',
+      data: { email_id: receiptProvider, to: [fixtureLead.email] },
+    });
+    const date = new Date();
+    const eventId = 'receipt-gate-disabled';
+    const webhookResponse = await context.request.post(
+      base + '/api/webhooks/resend',
+      {
+        data,
+        headers: {
+          'content-type': 'application/json',
+          'webhook-id': eventId,
+          'webhook-timestamp': String(Math.floor(date.getTime() / 1000)),
+          'webhook-signature': new Webhook(receiptSecret).sign(
+            eventId,
+            date,
+            data
+          ),
+        },
+      }
+    );
+    expect(webhookResponse.status()).toBe(200);
+    expect(calls.slice(before)).toContain('/rest/v1/webhook_events');
+    expect(calls.slice(before)).not.toContain(receiptRpc);
+    expect(calls.slice(before)).not.toContain(receiptPath);
+  } finally {
+    transportFixture = null;
+    receiptFixture = null;
+  }
 });
 
 test('test-send route is unavailable by default even for a verified admin', async ({

@@ -1,3 +1,7 @@
+export function projectMailReceiptsEnabled(): boolean {
+  return process.env.EVENTNEXUS_PROJECT_MAIL_RECEIPTS_ENABLED === 'true';
+}
+
 /** Minimal projection for a Resend body that the caller has already signature-verified. */
 export type ProjectDeliveryReceipt = Readonly<{
   providerEmailId: string;
