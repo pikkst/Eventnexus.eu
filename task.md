@@ -455,6 +455,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The local admin-only draft endpoint now stores the exact message and associates it with the linked inquiry, without accepting a recipient from the client. Matching retries reuse the same row; changed content with the same intent is rejected. PostgreSQL 17 applied all migrations and the ADM-007, ADM-005, and ADM-006 SQL fixtures passed through the Supabase CLI. Four focused desktop/mobile Playwright checks passed with a synthetic upstream. No production migration, draft button, or mail-provider call is included in this slice.
 
+**In progress (21 Dec 2026):** The project detail now offers an explicit Save draft action after preview. When the result is uncertain, it keeps the original payload and intent ID for a same-tab retry. A confirmed save can be viewed in communication history and is marked as not sent by email. Six desktop and 390px mobile Playwright cases passed with a synthetic upstream, including a simulated lost response after saving, retry with one row, and history. This does not enable sending. The next slice must distinguish provider acceptance, delivery and uncertain responses; test response loss and deduplication-window expiry with a fake provider before any live send.
+
 - [ ] Task ID: ADM-006
 
 ---
