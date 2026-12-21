@@ -72,6 +72,7 @@ jobs:
           supabase db query --file supabase/tests/test_14_admin_project_status.sql
           supabase db query --file supabase/tests/test_15_admin_project_message_draft.sql
           supabase db query --file supabase/tests/test_16_admin_project_message_delivery_lease.sql
+          supabase db query --file supabase/tests/test_17_admin_project_message_delivery_receipts.sql
 
   test:
     name: E2E tests
@@ -122,3 +123,8 @@ jobs:
 
       - name: Run Playwright against built output
         run: npx playwright test --config=playwright.build.config.ts
+
+      - name: Verify the project mail receipt gate is off by default
+        env:
+          EVENTNEXUS_TEST_RECEIPTS_UI: '0'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'disabled receipt projection'

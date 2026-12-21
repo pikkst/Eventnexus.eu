@@ -1,5 +1,9 @@
 import type { APIRoute } from 'astro';
 import { Webhook } from 'standardwebhooks';
+import {
+  projectDeliveryReceipt,
+  projectMailReceiptsEnabled,
+} from '../../../lib/webhooks/project-delivery-receipt';
 import { extractWebhookEvent } from '../../../lib/webhooks/resend';
 import { getSupabaseServerClient } from '../../../lib/supabase/server';
 import type { IdempotencyStore } from '../../../lib/webhooks/idempotency';
@@ -96,8 +100,9 @@ export const POST: APIRoute = async ({ request }) => {
 
   const webhook = new Webhook(secret);
 
+  let payload: unknown;
   try {
-    JSON.parse(rawBody);
+    payload = JSON.parse(rawBody);
   } catch {
     return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
       status: 400,
@@ -116,6 +121,43 @@ export const POST: APIRoute = async ({ request }) => {
       status: 401,
       headers: { 'Content-Type': 'application/json' },
     });
+  }
+
+  const receipt = projectMailReceiptsEnabled()
+    ? projectDeliveryReceipt(payload)
+    : null;
+  if (receipt) {
+    // The receipt RPC claims the event and writes the outcome atomically.
+    // Do not fall back to the legacy claim on an unavailable receipt store.
+    try {
+      const db = getSupabaseServerClient();
+      if (!('rpc' in db)) throw new Error('Receipt store unavailable');
+      const { data, error } = await db.rpc(
+        'record_project_message_delivery_receipt',
+        {
+          p_event_id: webhookId,
+          p_provider_id: receipt.providerEmailId,
+          p_recipient: receipt.recipient,
+          p_state: receipt.state,
+          p_occurred_at: receipt.occurredAt,
+        }
+      );
+      if (!error && ['recorded', 'ignored', 'duplicate'].includes(data)) {
+        return Response.json(
+          data === 'duplicate' ? { ok: true, duplicate: true } : { ok: true }
+        );
+      }
+      if (!error && data === 'retry') {
+        return Response.json(
+          { error: 'Delivery settlement pending' },
+          { status: 503 }
+        );
+      }
+    } catch {
+      // Do not expose or log provider identifiers, recipients or payloads.
+    }
+    console.error('Failed to record project mail receipt');
+    return Response.json({ error: 'Database error' }, { status: 500 });
   }
 
   let event;

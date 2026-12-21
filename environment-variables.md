@@ -122,6 +122,12 @@ Current status:
 
 - implemented as webhook receiver
 
+### `EVENTNEXUS_PROJECT_MAIL_RECEIPTS_ENABLED`
+
+Server-only, off unless set to `true`. This enables recording supported signed Resend delivery events and displaying matched receipts in admin project history. It does not enable sending email.
+
+Apply the reviewed `adm006_project_message_delivery_receipts` migration first. Configure the Resend endpoint for `email.delivered`, `email.bounced`, `email.failed`, `email.suppressed`, and `email.complained` with its existing signing-verification setup. After deployment, separately authorize activation and verify the receipt path. Turning the flag off restores acceptance-only status and generic webhook handling without deleting recorded receipts. The switch does not backfill previously handled events.
+
 ### `RESEND_FROM_EMAIL`
 
 Purpose:
