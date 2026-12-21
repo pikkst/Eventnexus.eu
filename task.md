@@ -459,6 +459,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The delivery guard is a local, dependency-injected module, not a live endpoint or worker. It requires an authorized durable claim with frozen recipient/content; a retry uses the same server-derived intent key. It keeps acceptance (with provider ID), rejection, and uncertain outcomes distinct and never calls the provider after the conservative retry window. Five fake-provider tests passed for lost replies, expiry, provider rejection, unavailable storage, and concurrent attempts. Before wiring a provider, implement the atomic claim/settlement store, actor/recipient checks and versioned webhook reconciliation. Use provider delivery evidence before displaying Delivered.
 
+**In progress (21 Dec 2026):** The atomic delivery claim and settlement are locally implemented in a forward-only migration. A timed lease has one token; stale tokens are rejected, accepted drafts cannot be claimed again, and a changed recipient or elapsed safe window requires reconciliation. Isolated PostgreSQL 17 applied the full migration history, and Supabase CLI fixtures 13–16 passed, leaving no data behind. No production migration or Resend adapter is part of this slice. Live preview worked on the existing test project; production did not yet have the earlier draft-save migration from #77.
+
 - [ ] Task ID: ADM-006
 
 ---
