@@ -26,21 +26,22 @@ This status was audited against the actual `main` branch implementation, version
 - Supabase schema management uses ordered versioned migrations under `supabase/migrations/`, and CI applies them to a clean database and runs RLS tests.
 - Resend webhook verification, replay/idempotency protection, localized form submission coverage, privacy pages, consent-aware analytics behavior, retention cleanup scripts, and production-like Playwright coverage are present.
 - Phase 7 localization is implemented for EN, RU, DE, FI, and ET.
+- ADM-008 admin access and status-transition test coverage is in main ([PR #73](https://github.com/pikkst/Eventnexus.eu/pull/73), [PR #89](https://github.com/pikkst/Eventnexus.eu/pull/89); [main CI](https://github.com/pikkst/Eventnexus.eu/actions/runs/50913403042)). The transition tests used synthetic data; this is not a production status-write check.
 
 ### Partial or requires external verification
 
+- ADM-004 protected project board is in main ([PR #74](https://github.com/pikkst/Eventnexus.eu/pull/74)); finish the production board acceptance checks.
+- ADM-005 project conversion, details, and audited status transitions are in main ([PR #75](https://github.com/pikkst/Eventnexus.eu/pull/75), [PR #76](https://github.com/pikkst/Eventnexus.eu/pull/76)); production status migration and write acceptance remain open.
+- ADM-006 draft storage and transport status are in main. One scoped live mail test passed and was disabled; delivery receipt migration and activation ([PR #88](https://github.com/pikkst/Eventnexus.eu/pull/88)) remain open.
+
 - ADM-003 auth helpers and middleware are implemented; operational role verification remains open.
-- ADM-007 is verified in a clean CI database; production migration acceptance remains open.
+- ADM-007 project tables and RLS were verified in production on 20 Dec; the remaining gate is acceptance of the admin routes against those tables.
 - **ADM-002 is PARTIAL.** The repository contains the `profiles` and `admin_users` migrations, RLS policies, role-management functions, and tests. However, its Definition of Done also requires live Supabase Auth configuration and at least one real admin user. Those operational requirements cannot be proven from the repository and must be verified in Supabase before ADM-002 is marked complete.
 - Phase 5 deployment is represented by the live project and repository deployment configuration, but Cloudflare dashboard-only settings cannot be fully verified from GitHub alone.
 
 ### Not implemented
 
 - Payment-provider planning in Phase 4.
-- ADM-004 admin project board.
-- ADM-005 admin project detail and status management.
-- ADM-006 admin client messaging UI/API.
-- ADM-008 admin smoke tests and status-transition tests.
 
 ### Ongoing rather than one-time complete
 
@@ -55,7 +56,8 @@ This status was audited against the actual `main` branch implementation, version
 - [x] Ship a read-only inquiry detail view ([PR #71](https://github.com/pikkst/Eventnexus.eu/pull/71)). Verified in production on 20 Dec 2026 using the existing marked lead: its title opened the matching detail view with the project brief, budget and timeline. No test submission or notification was repeated.
 - [ ] Finish ADM-003 verification: Main already has session helpers, middleware, and login/logout/me endpoints. Confirm role and redirect coverage using isolated non-admin and admin fixtures; keep the checkbox open until the operational gate is verified.
 - [x] Verify [PR #65](https://github.com/pikkst/Eventnexus.eu/pull/65) against a clean test database without production credentials. The [main CI](https://github.com/pikkst/Eventnexus.eu/actions/runs/50513514459) applied the migrations and ran the admin schema and role checks. This does not confirm a production migration.
-- [ ] Continue ADM-004 to ADM-006 and ADM-008 once the admin schema and role checks are green. An admin sign-in screen is not evidence that the project board exists.
+- [ ] Verify remaining production acceptance for ADM-003 through ADM-007; a green fixture run does not verify live account configuration, database migrations, or email flags.
+- [x] Deliver ADM-008 admin access and transition test coverage. See the exact main CI evidence above.
 
 ## Phase 0 - Foundation
 
@@ -554,9 +556,9 @@ Add automated smoke tests covering admin login protection, invalid status transi
 **EST:** 3 SP
 
 **RT:**
-**Ready for review (21 Dec 2026):** The existing admin access suite covers anonymous redirects and non-admin 403 responses. ADM-008 adds coverage for disallowed status transitions, unknown states and invalid revisions: HTTP 400, no write RPC and no change to project or audit history. The allowed-flow test now checks the actual synthetic write and audit record and that a stale retry adds no second event. All 18 targeted Playwright cases passed with synthetic credentials; lint and the Astro check passed. No production migration or live data change is included.
+**Merged and verified in main CI (21 Dec 2026):** The existing admin access suite covers anonymous redirects and non-admin 403 responses. ADM-008 adds coverage for disallowed status transitions, unknown states and invalid revisions: HTTP 400, no write RPC and no change to project or audit history. The allowed-flow test now checks the actual synthetic write and audit record and that a stale retry adds no second event. All 18 targeted Playwright cases passed with synthetic credentials; lint and the Astro check passed. No production migration or live data change is included.
 
-- [ ] Task ID: ADM-008
+- [x] Task ID: ADM-008
 
 ---
 
@@ -601,12 +603,9 @@ Add automated smoke tests covering admin login protection, invalid status transi
 
 ## Immediate Next Steps
 
-1. Finish and verify the operational part of ADM-002 in the live Supabase project: Auth provider settings, public sign-up policy, initial admin account, and linked `profiles.role = 'admin'` row.
-2. Verify the existing ADM-003 authentication helpers, middleware, login/logout/me endpoints, and protected `/admin/*` behavior.
-3. Implement ADM-007 before the admin project UI so the canonical `projects` and `project_messages` schema, migrations, RLS, and service-role access model exist first.
-4. Implement ADM-004 project board using the protected server-side API.
-5. Build an admin-only action to create or open a project from an inquiry before releasing editable lifecycle status. Use the existing unique inquiry relationship to make repeated or concurrent requests return the same project. Keep the original inquiry unchanged and send no email. Then complete ADM-005 status changes: enforce the documented transitions server-side and persist each change and its audit event in one transaction. Test stale updates, rejected transitions, and retries with synthetic records.
-6. Implement ADM-006 stored client messaging and Resend-backed admin communication flow.
-7. Implement ADM-008 automated admin access and status-transition coverage.
-8. Use the [content review checklist](content-review-checklist.md) for future public-content changes.
-9. Add payment-provider planning when paid service products become concrete enough to choose a provider and checkout model.
+1. Verify the operational part of ADM-002 without changing live configuration: Auth provider settings, public sign-up policy, and the link between the initial admin account and its admin profile.
+2. Finish production acceptance for ADM-003, ADM-004, and ADM-007: protected admin entry, project board and filters, and an existing project detail. Use existing data without sending mail or creating test records.
+3. For ADM-005, verify the production status migration before any status-write smoke. Test a valid transition and its audit event only with separate authorization for the migration and test write.
+4. For ADM-006, verify the approved rollout of delivery receipts separately from the already-tested transport. Keep receipt activation pending until its migration and webhook configuration are verified. No additional test message without approval.
+5. Apply the [content review checklist](content-review-checklist.md) for future public-content changes.
+6. Plan payment-provider integration only when paid services and the checkout model are defined.
