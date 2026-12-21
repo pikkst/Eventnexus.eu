@@ -38,6 +38,7 @@ function fixture() {
         kind: 'claimed',
         token: 'lease',
         firstAttemptAt: START,
+        claimUntil: time + 60_000,
         previouslyUncertain: settled?.kind === 'unknown',
         message,
       };

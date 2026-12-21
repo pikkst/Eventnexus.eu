@@ -21,6 +21,7 @@ type Claim =
       kind: 'claimed';
       token: string;
       firstAttemptAt: number;
+      claimUntil: number;
       previouslyUncertain: boolean;
       message: FrozenMessage;
     }
@@ -73,10 +74,16 @@ export async function attemptDraftDelivery(
     return { kind: 'unavailable' };
   }
   if (claim.kind !== 'claimed') return claim;
-  const age = now() - claim.firstAttemptAt;
+  const instant = now();
+  const age = instant - claim.firstAttemptAt;
   let state: Settlement;
   if (!Number.isFinite(age) || age < 0 || age >= SAFE_RETRY_MS) {
     state = { kind: 'unknown', reason: 'retry_window_elapsed' };
+  } else if (
+    !Number.isFinite(claim.claimUntil) ||
+    claim.claimUntil <= instant
+  ) {
+    state = { kind: 'unknown', reason: 'response_uncertain' };
   } else {
     let response: ProviderResponse;
     try {
