@@ -44,6 +44,7 @@ const fixtureLead = {
 };
 
 const calls: string[] = [];
+const drafts = new Map<string, string>();
 let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
@@ -94,6 +95,25 @@ const stub = createServer((req, res) => {
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
+  }
+  if (url.pathname === '/rest/v1/rpc/save_project_message_draft') {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => {
+      body += String(chunk);
+    });
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      if (row.p_actor_id !== id || row.p_sender !== email)
+        return json('forbidden');
+      if (row.p_project_id !== id) return json('not_found');
+      const old = drafts.get(row.p_intent_id);
+      if (old && old !== body) return json('conflict');
+      drafts.set(row.p_intent_id, body);
+      return json('saved');
+    });
+    return;
   }
   if (url.pathname === '/rest/v1/rpc/change_project_status') {
     statusCalls += 1;
@@ -642,4 +662,56 @@ test('verified admin saves a project status and can see the audit event', async 
     '/admin/projects/' + id + '?statusChange=stale'
   );
   statusFixture = null;
+});
+
+test('only same-origin admins can save an unsent draft; matching replays reuse the ID', async ({
+  request,
+}) => {
+  const addr = base + '/admin/projects/' + id + '/messages';
+  const intent = '4775d940-d417-45cc-8a45-495e5c52cb64';
+  const form = {
+    id: intent,
+    type: 'custom',
+    subject: 'Test subject',
+    body: 'Exact synthetic body',
+  };
+  const headers = { origin: base, cookie: cookie('admin') };
+  const count = drafts.size;
+  const external = await request.post(addr, {
+    headers: { ...headers, origin: 'https://other.example.test' },
+    form,
+  });
+  expect(external.status()).toBe(403);
+  const viewer = await request.post(addr, {
+    headers: { ...headers, cookie: cookie('member') },
+    form,
+  });
+  expect(viewer.status()).toBe(403);
+  const recipient = await request.post(addr, {
+    headers,
+    form: { ...form, email: 'wrong@example.test' },
+  });
+  expect(recipient.status()).toBe(400);
+  const unsupported = await request.post(addr, {
+    headers,
+    form: { ...form, type: 'other' },
+  });
+  expect(unsupported.status()).toBe(400);
+  expect(drafts.size).toBe(count);
+  const results = await Promise.all([
+    request.post(addr, { headers, form }),
+    request.post(addr, { headers, form }),
+  ]);
+  for (const result of results) {
+    expect(result.status()).toBe(200);
+    expect(await result.json()).toEqual({ kind: 'saved', id: intent });
+    expect(result.headers()['cache-control']).toBe('no-store');
+  }
+  expect(drafts.size).toBe(count + 1);
+  const conflict = await request.post(addr, {
+    headers,
+    form: { ...form, body: 'Changed' },
+  });
+  expect(conflict.status()).toBe(409);
+  expect(drafts.size).toBe(count + 1);
 });
