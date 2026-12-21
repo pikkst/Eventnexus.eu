@@ -1,5 +1,7 @@
 ---
 import ProjectMessageComposer from '../../../components/ProjectMessageComposer.astro';
+import ProjectMailTestButton from '../../../components/ProjectMailTestButton.astro';
+import { readProjectMailTestGate } from '../../../lib/admin/project-mail-test-gate';
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { boardLabel } from '../../../lib/admin/project-board';
 import { readProjectDetail } from '../../../lib/admin/project-detail';
@@ -41,6 +43,16 @@ const statusNotice =
       : null;
 const lead = project?.lead;
 const history = result.kind === 'ok' ? result.history : null;
+const testGate =
+  process.env.SUPABASE_MOCK_MODE === 'true'
+    ? null
+    : readProjectMailTestGate(process.env);
+const testDraft =
+  testGate &&
+  project?.id === testGate.projectId &&
+  lead?.email === testGate.recipient
+    ? testGate.draftId
+    : null;
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -292,6 +304,13 @@ if (lead) {
                         <p class="mt-2 whitespace-pre-wrap break-words">
                           {message.body}
                         </p>
+                        {testDraft === message.id &&
+                          message.sender_type === 'admin' &&
+                          !message.sent_via_email && (
+                            <ProjectMailTestButton
+                              action={`/admin/projects/${project.id}/messages/${message.id}/test-send`}
+                            />
+                          )}
                       </li>
                     ))}
                   </ul>

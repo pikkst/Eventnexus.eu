@@ -7,6 +7,8 @@ import { expect, test } from '@playwright/test';
 test.describe.configure({ mode: 'default' });
 
 const id = 'a0fab056-51c7-4744-aa02-cf749b459707';
+const smokeId = '4775d940-d417-45cc-8a45-495e5c52cb64';
+const testUiConfigured = process.env.EVENTNEXUS_TEST_SMOKE_UI === '1';
 const email = 'admin-fixture@example.test';
 const cookie = (marker: string) => `sb-access-token=synthetic-${marker}`;
 const expired = 'sb-access-token=expired; sb-refresh-token=synthetic-refresh';
@@ -237,6 +239,7 @@ const stub = createServer((req, res) => {
       ...[...drafts.values()].map((raw) => {
         const draft = JSON.parse(raw);
         return {
+          id: draft.p_intent_id,
           project_id: id,
           created_at: '2026-12-21T15:00:00Z',
           sender_type: 'admin',
@@ -246,6 +249,7 @@ const stub = createServer((req, res) => {
         };
       }),
       {
+        id: smokeId,
         project_id: id,
         created_at: '2026-12-19T14:00:00Z',
         sender_type: 'admin',
@@ -274,7 +278,10 @@ test.beforeAll(async () => {
     PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-key',
     SUPABASE_MOCK_MODE: 'false',
-    EVENTNEXUS_PROJECT_MAIL_TEST_ENABLED: 'false',
+    EVENTNEXUS_PROJECT_MAIL_TEST_ENABLED: testUiConfigured ? 'true' : 'false',
+    EVENTNEXUS_PROJECT_MAIL_TEST_PROJECT: id,
+    EVENTNEXUS_PROJECT_MAIL_TEST_DRAFT: smokeId,
+    EVENTNEXUS_PROJECT_MAIL_TEST_RECIPIENT: fixtureLead.email,
     ASTRO_TELEMETRY_DISABLED: '1',
     NO_PROXY: '127.0.0.1,localhost',
     no_proxy: '127.0.0.1,localhost',
@@ -792,6 +799,11 @@ test('test-send route is unavailable by default even for a verified admin', asyn
     },
   });
   expect(denial.status()).toBe(403);
+  test.skip(testUiConfigured, 'This assertion needs the disabled server');
+  const page = await request.get(base + '/admin/projects/' + id, {
+    headers: { Cookie: cookie('admin') },
+  });
+  expect(await page.text()).not.toContain('Confirm one test email');
   const off = await request.post(url, {
     headers: {
       cookie: cookie('admin'),
@@ -802,4 +814,40 @@ test('test-send route is unavailable by default even for a verified admin', asyn
   expect(off.status()).toBe(404);
   expect(await off.json()).toEqual({ kind: 'unavailable' });
   expect(off.headers()['cache-control']).toBe('no-store');
+});
+
+test('configured smoke button submits only its exact draft after review', async ({
+  page,
+}) => {
+  test.skip(!testUiConfigured, 'Run with EVENTNEXUS_TEST_SMOKE_UI=1');
+  await page
+    .context()
+    .addCookies([
+      { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+    ]);
+  const url =
+    base + '/admin/projects/' + id + '/messages/' + smokeId + '/test-send';
+  let hits = 0;
+  await page.route(url, async (route) => {
+    hits++;
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    expect(route.request().headers()['x-eventnexus-confirm']).toBe(
+      'send-test-draft'
+    );
+    await route.fulfill({ json: { kind: 'accepted' } });
+  });
+  await page.goto(base + '/admin/projects/' + id);
+  const c = page.locator('eventnexus-mail-test');
+  await expect(c).toHaveCount(1);
+  const button = c.getByRole('button', { name: 'Send test email' });
+  await expect(button).toBeDisabled();
+  expect(hits).toBe(0);
+  await c.getByRole('checkbox').check();
+  await button.click();
+  await expect(c.getByRole('status')).toContainText(
+    'Check the inbox to confirm delivery.'
+  );
+  await expect(button).toBeDisabled();
+  expect(hits).toBe(1);
 });
