@@ -72,6 +72,7 @@ jobs:
           supabase db query --file supabase/tests/test_14_admin_project_status.sql
           supabase db query --file supabase/tests/test_15_admin_project_message_draft.sql
           supabase db query --file supabase/tests/test_16_admin_project_message_delivery_lease.sql
+          supabase db query --file supabase/tests/test_17_admin_project_message_delivery_receipts.sql
 
   test:
     name: E2E tests

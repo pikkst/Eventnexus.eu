@@ -483,6 +483,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **Production smoke checkpoint (21 Dec 2026, retry):** The corrected POST reached the durable claim and settled to unknown without a provider ID; Resend showed no matching POST. The test gate was removed and the production redeploy verified with no test button. Local Wrangler reproduced the cause: Workers rejects the fetch redirect mode `error` before transmission. Use `manual` and never follow or accept a redirect. Keep the existing uncertain attempt intact, the test gate off and general outbound mail disabled. A new live smoke requires explicit approval and a safe single-attempt plan.
 
+**In progress (21 Dec 2026):** The local receipt projection binds supported Resend outcomes to both the accepted provider ID and the frozen recipient. It keeps sending and delivery states separate, leaves early matching events retryable, and does not store a second copy of the recipient or message. Three parser tests and all five admin SQL fixtures passed on isolated PostgreSQL 17 with the full migration history. This slice is not connected to the webhook route or admin UI. Next: wire the signed route to the receipt RPC behind a default-off gate, then display confirmed provider outcomes in admin history. No production migration or email is included.
+
 - [ ] Task ID: ADM-006
 
 ---
