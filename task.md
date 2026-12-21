@@ -473,6 +473,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The authenticated project history can expose an explicit Send test email action for the one configured unsent draft and its matching test inbox. This does not expose a customer send action. A provider acceptance message points the operator to the inbox rather than claiming delivery. Keep production test configuration off outside the authorized single-draft run.
 
+**Production checkpoint (21 Dec 2026):** The approved delivery lease migration from #80 (repository version 20261221161433, blob df9401b3) was applied once and is recorded as 20261221174421. RLS is enabled, anonymous and authenticated users cannot read delivery rows, and claim execution remains service-role only. One new purpose-labelled internal draft was saved unsent on the existing synthetic project. The test switch is still off; no send has been attempted. Do not reapply the migration SQL.
+
 - [ ] Task ID: ADM-006
 
 ---
