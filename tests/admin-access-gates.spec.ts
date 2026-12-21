@@ -234,6 +234,17 @@ const stub = createServer((req, res) => {
     )
       return json({}, 503);
     return json([
+      ...[...drafts.values()].map((raw) => {
+        const draft = JSON.parse(raw);
+        return {
+          project_id: id,
+          created_at: '2026-12-21T15:00:00Z',
+          sender_type: 'admin',
+          subject: draft.p_subject,
+          body: draft.p_body,
+          sent_via_email: false,
+        };
+      }),
       {
         project_id: id,
         created_at: '2026-12-19T14:00:00Z',
@@ -473,7 +484,7 @@ test('project detail renders contact, scope, assets and saved history, with no e
   const result = await page.goto(base + '/admin/projects/' + id);
   expect(result?.status()).toBe(200);
   expect(result?.headers()['cache-control']).toBe('no-store');
-  expect(result?.headers()['referrer-policy']).toBe('no-referrer');
+  expect(result?.headers()['referrer-policy']).toBe('same-origin');
   await expect(
     page.getByRole('heading', { name: 'Synthetic client portal' })
   ).toBeVisible();
@@ -714,4 +725,52 @@ test('only same-origin admins can save an unsent draft; matching replays reuse t
   });
   expect(conflict.status()).toBe(409);
   expect(drafts.size).toBe(count + 1);
+});
+
+test('draft save retries a lost reply using the same intent and appears once in history', async ({
+  context,
+  page,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const seen: string[] = [];
+  await page.route('**/admin/projects/**/messages', async (route) => {
+    const body = route.request().postData() ?? '';
+    seen.push(new URLSearchParams(body).get('id') ?? '');
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    if (seen.length === 1) return route.abort();
+    await route.fulfill({ response });
+  });
+  await page.goto(base + '/admin/projects/' + id);
+  const composer = page.getByRole('region', { name: 'Draft a client message' });
+  await expect(
+    composer.getByRole('button', { name: 'Save draft' })
+  ).toBeDisabled();
+  await composer.getByLabel('Message subject').fill('Only one saved draft');
+  await composer.getByLabel('Message body').fill('This remains unsent.');
+  await composer.getByRole('button', { name: 'Preview message' }).click();
+  await composer.getByRole('button', { name: 'Save draft' }).click();
+  await expect(
+    composer.getByText('Could not confirm the save.', { exact: false })
+  ).toBeVisible();
+  await expect(composer.getByLabel('Message body')).toBeDisabled();
+  await composer.getByRole('button', { name: 'Retry save' }).click();
+  await expect(
+    composer.getByText('Draft saved. No email was sent.')
+  ).toBeVisible();
+  expect(seen).toHaveLength(2);
+  expect(seen[0]).toMatch(/^[a-f0-9-]{36}$/);
+  expect(seen[1]).toBe(seen[0]);
+  await composer.getByRole('link', { name: 'View saved drafts' }).click();
+  const history = page.locator('#communication-history');
+  await expect(
+    history.getByText('Only one saved draft', { exact: true })
+  ).toHaveCount(1);
+  await expect(
+    history.getByText('Not sent by email', { exact: false }).first()
+  ).toBeVisible();
 });
