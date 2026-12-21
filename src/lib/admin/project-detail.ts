@@ -44,6 +44,7 @@ const scopeFields = [
   'integrations',
 ] as const;
 const messageFields = [
+  'id',
   'project_id',
   'created_at',
   'sender_type',
@@ -67,6 +68,7 @@ type Project = Record<
   lead: Lead | null;
 };
 type Message = {
+  id: string;
   created_at: string;
   sender_type: 'admin' | 'client';
   subject: string;
@@ -174,6 +176,8 @@ async function readHistory(
       if (
         !row ||
         row.project_id !== id ||
+        typeof row.id !== 'string' ||
+        !uuid.test(row.id) ||
         typeof row.created_at !== 'string' ||
         !Number.isFinite(Date.parse(row.created_at)) ||
         (row.sender_type !== 'admin' && row.sender_type !== 'client') ||
@@ -183,7 +187,14 @@ async function readHistory(
       )
         return { kind: 'unavailable' };
       const { created_at, sender_type, subject, body, sent_via_email } = row;
-      messages.push({ created_at, sender_type, subject, body, sent_via_email });
+      messages.push({
+        id: row.id,
+        created_at,
+        sender_type,
+        subject,
+        body,
+        sent_via_email,
+      });
     }
     return {
       kind: 'ok',

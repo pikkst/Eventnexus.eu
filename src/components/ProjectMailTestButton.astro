@@ -1,0 +1,73 @@
+---
+interface Props {
+  action: string;
+}
+const { action } = Astro.props;
+---
+
+<eventnexus-mail-test
+  data-action={action}
+  class="mt-4 block rounded border border-amber-300 p-3"
+>
+  <p>
+    Internal test only. Sends this exact draft to the configured test inbox.
+  </p>
+  <label class="block">
+    <input type="checkbox" />
+    Confirm one test email
+  </label>
+  <button type="button" class="mt-2 rounded border px-3 py-2" disabled
+    >Send test email</button
+  >
+  <p role="status" class="mt-2"></p>
+</eventnexus-mail-test>
+
+<script>
+  class EventNexusMailTest extends HTMLElement {
+    connectedCallback() {
+      const confirmed = this.querySelector('input');
+      const send = this.querySelector('button');
+      const status = this.querySelector('[role="status"]');
+      const action = this.dataset.action;
+      if (!confirmed || !send || !status || !action || send.dataset.bound)
+        return;
+      send.dataset.bound = 'true';
+      confirmed.addEventListener('change', () => {
+        send.disabled = !confirmed.checked;
+      });
+      send.addEventListener('click', async () => {
+        if (!confirmed.checked || send.disabled) return;
+        send.disabled = true;
+        confirmed.disabled = true;
+        status.textContent = 'Submitting the test email…';
+        try {
+          const result = await fetch(action, {
+            method: 'POST',
+            headers: { 'x-eventnexus-confirm': 'send-test-draft' },
+            credentials: 'same-origin',
+            redirect: 'error',
+          });
+          const payload: { kind?: string } = await result.json();
+          if (
+            result.ok &&
+            (payload.kind === 'accepted' || payload.kind === 'already_accepted')
+          ) {
+            status.textContent =
+              'Resend accepted the test email. Check the inbox to confirm delivery.';
+          } else if (payload.kind === 'rejected') {
+            status.textContent =
+              'Resend rejected the test email. Do not retry until the cause is checked.';
+          } else {
+            status.textContent =
+              'Test delivery was not confirmed. Check the delivery record before retrying.';
+          }
+        } catch {
+          status.textContent =
+            'Test delivery was not confirmed. Check the delivery record before retrying.';
+        }
+      });
+    }
+  }
+  if (!customElements.get('eventnexus-mail-test'))
+    customElements.define('eventnexus-mail-test', EventNexusMailTest);
+</script>
