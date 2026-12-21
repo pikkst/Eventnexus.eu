@@ -465,6 +465,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 
 **In progress (21 Dec 2026):** The outbound adapter uses the existing server-side Resend SDK with the immutable draft payload and its idempotency key. A provider ID means accepted, not delivered; conflicts, throttling and uncertain failures are not treated as definitive rejection. Eight test cases passed with simulated SDK responses and the existing retry guard. No route or worker invokes the adapter. Before enabling sends, connect the database lease to an explicitly authorized send route, bound the outbound request by the lease, and reconcile delivery through signed provider events.
 
+**In progress (21 Dec 2026):** The delivery RPC adapter maps a server-verified project, actor and configured sender to claim and settlement. It validates the returned token, frozen recipient/content and lease bounds before the guard allows a provider call; a malformed or expired claim stops before the provider. Eleven local tests passed across the RPC adapter, guarded retries, and simulated Resend replies. No route calls this store or the Resend adapter yet. The next slice must bind an explicit admin send request to this store and cap the network attempt within the lease, then reconcile signed provider events.
+
 - [ ] Task ID: ADM-006
 
 ---
