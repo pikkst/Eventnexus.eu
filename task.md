@@ -167,6 +167,23 @@ Set up the database tables and Supabase Auth settings required for admin authent
 
 ---
 
+**22 Dec 2026 operational reconciliation:** Production Auth provider settings,
+public signup disabled and one confirmed linked admin were inspected. The
+audit found no direct table-level browser grants on profiles; legacy recursive
+policies and repo grants differ. Live column grants and legacy RPC permissions
+still require an exact pre-apply metadata check. For the internal admin-only v1,
+the forward migration converges on server-only role lookup and disables
+legacy browser-callable profile RPCs, preserving existing identities and roles.
+The historical acceptance criteria below for directly accessible personal
+profiles and browser role-management RPCs are superseded in v1; self-service
+profile management requires a separate future authenticated portal design.
+Production application and post-migration login verification remain open.
+The local compatibility rehearsal passed: all 15 migrations plus 12 SQL test
+files on a fresh PostgreSQL 17 database; a separate modeled legacy upgrade
+preserved existing admin/member roles, project status, message history and
+simulated provider acceptance, with legacy messages still excluded from send.
+The profile permission test and six admin DB suites also passed after upgrade. The final role-trigger regression also passed on both shapes, and 22 local admin authentication and access tests passed with synthetic credentials.
+
 ### ADM-002.1: Prevent users from promoting their own profile to admin
 
 ### Task Description
@@ -420,6 +437,13 @@ Implement the project detail page showing lead data, internal notes, status trac
 ---
 
 ### ADM-006: Implement admin client messaging API and UI shell
+
+**Production rollout preflight (22 Dec 2026):** The profile role lookup,
+status audit, delivery receipt projection and confirmed-send migrations must
+be reconciled before enabling client mail. Keep both customer-send flags off
+until the exact approved production migration plan, administrator login and
+the provider send/receive path have passed verification. The local schema
+reconciliation does not send emails or change live data.
 
 **Customer send confirmation (22 Dec 2026):** The administrator must confirm the exact current inquiry address and saved message. A distinct disabled-by-default send gate and service-only claim prevent replay, stale content and legacy draft sending. The provider receives only a matching frozen payload. Production activation and migration verification remain separate.
 

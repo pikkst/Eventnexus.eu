@@ -94,7 +94,7 @@ Role verification flow:
 1. After Supabase Auth validates the session, read the `profiles` table for `role`.
 2. If the role is `admin`, allow access.
 3. If the role is missing or not `admin`, return 403.
-4. The `profiles` table should have RLS enabled so users can read only their own role and admins can read all user roles.
+4. The `profiles` table keeps RLS enabled and grants no direct browser access. The protected server reads the authenticated user's role using its service-role client. Trusted operators manage role assignments; customer profile self-service is not part of this admin-only release.
 
 ### Protected Admin Routes
 

@@ -12,13 +12,7 @@ supabase/
     202508120003_create_project_leads.sql
     202508120004_create_webhook_events.sql
   tests/
-    test_01_anon_cannot_read_profiles.sql
-    test_02_auth_can_read_own_profile.sql
-    test_03_auth_cannot_read_other_profiles.sql
-    test_04_auth_cannot_promote_to_admin.sql
-    test_05_admin_can_read_all_profiles.sql
-    test_06_admin_can_set_role.sql
-    test_07_non_admin_cannot_set_role.sql
+    profiles_rls_test.sql
     test_08_anon_cannot_read_leads.sql
     test_09_anon_cannot_insert_leads.sql
     test_10_auth_cannot_read_leads.sql
@@ -81,6 +75,55 @@ Edit the generated file in `supabase/migrations/`.
    ```powershell
    supabase migration list
    ```
+
+### Existing production with divergent migration identities (22 Dec 2026)
+
+The existing Eventnexus production ledger has historical aliases for the already
+applied ADM-006 draft and delivery-lease migrations. Do not run blanket
+`supabase db push` or history repair against it. First confirm the reviewed
+migration content and actual schema for each alias, then prepare an exact,
+owner-approved release plan for only the missing migrations. Preserve existing
+roles, inquiry/project/message data, and the delivery/receipt feature flags.
+The new ADM-002 server-only access migration is a forward fix compatible with
+both the repository baseline and the observed legacy policy shapes. It is not
+a request to replay old profile migrations or open browser access.
+
+Before considering a production change, compare the ledger and actual table,
+column, function identity and grant metadata. The 22 Dec read-only audit found
+these already-applied aliases (verify equivalent schema/content; version names
+alone are not proof):
+
+- `20261221161701` corresponds to repository
+  `20261221151437_adm006_project_message_draft.sql`.
+- `20261221174421` corresponds to repository
+  `20261221161433_adm006_project_message_delivery_lease.sql`.
+
+The candidate missing-migration sequence, subject to the live preflight and
+explicit operator approval, is:
+
+1. `20261221142912_admin_project_status_audit.sql` (verify the status revision,
+   audit table and status RPC are absent).
+2. `20261221203000_adm006_project_message_delivery_receipts.sql`.
+3. `20261222000620_adm006_customer_send_confirmation.sql`.
+4. `20261222164722_adm002_server_only_admin_profiles.sql`.
+
+Keep the historical aliases intact. Do not repair migration history or broaden
+role grants as a side effect of this plan. Keep a pre-change snapshot of the
+schema/ACL evidence and counts, preserve original data, and verify exact post-
+apply migration records, protected admin login, role lookup and disabled mail
+gates before any further enablement. Reapplying a previously delivered draft is
+not an acceptable smoke test.
+
+The local rehearsal uses a disposable, unlinked PostgreSQL 17 database: apply
+all prior repository migrations except the four candidate files, then
+`supabase/tests/fixtures/adm002_legacy_upgrade_before.sql`, the four candidates
+in the order above, and `adm002_legacy_upgrade_after.sql`. The fixture models
+the observed legacy recursive policy shape, absent optional objects, and a
+deliberate additional column grant (not a claim about production). It creates
+synthetic profiles, a project, a saved draft and simulated acceptance, with
+no mail provider access. Verify `profiles_rls_test.sql` and SQL admin tests
+13–18 in the disposable database. Do **not** execute these fixtures on any
+hosted or shared database.
 
 ### Baseline Reconciliation for Existing Environments
 
