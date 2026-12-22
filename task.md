@@ -354,7 +354,7 @@ Add server-side auth helpers and Astro middleware to protect `/admin/*` routes u
 **EST:** 5 SP
 
 **RT:**
-**QA:** Isolated access tests cover role and redirect boundaries. Production admin access passed; production non-admin access and the new response headers still need verification.
+**QA:** Isolated access tests cover role and redirect boundaries. Production admin access passed. On 23 Dec, cookie-free live GET requests for /admin, /admin/projects, /admin/leads and /admin/mail all redirected to /admin/login (302, no-store); login returned 200/no-store; /api/admin/projects returned 401/no-store/noindex. Authenticated non-admin production access remains unverified; public signup is off and no new account was created.
 
 - [ ] Task ID: ADM-003
 
@@ -380,7 +380,7 @@ Implement the admin project board view with server-side data fetching, filters, 
 
 ## Definition of Done
 
-- `src/pages/admin/index.astro` renders the project board.
+- `src/pages/admin/projects/index.astro` renders the project board (ADM-009 splits the dashboard at /admin from the board; old filter URLs redirect).
 - `src/pages/api/admin/projects.ts` returns filtered project data.
 - Board component uses server-side data only.
 - Board loads without client-side auth logic.
@@ -393,7 +393,9 @@ Implement the admin project board view with server-side data fetching, filters, 
 
 **Implementation:** Read-only board, filters, pagination, protected list API and a minimal project summary. Conversion, editing and status transitions remain out of scope. The ADM-007 production schema gate passed on 20 Dec 2026. The ADM-003 integration fixture now checks that the board reads projects only after the refreshed session and admin role are verified; denied requests must not read projects. Local Playwright verification against the built site passed all 12 admin-access checks on desktop Chromium and Pixel 5. PR #74 CI run 50580117712 passed quality gates, clean-database migrations/RLS and Playwright. PR #74 merged into main at d69e8b8 on 21 Dec 2026; post-merge CI and production validation are tracked separately. The board does not create projects from new inquiries.
 
-- [ ] Task ID: ADM-004
+**Production acceptance (23 Dec 2026):** Exact main d9ad89ee6bf07e3f41e2a5bcda3a5e22ae758961 CI 51197752254 succeeded. Authenticated live board showed the existing internal test project with all eight required columns. Combined status/type/timeline/budget/date filters included that project; changing status to Completed excluded it, Clear filters restored it. At a 390 px viewport the table was hidden and the full project card visible without horizontal overflow (document scroll width 375 px); reset viewport and project link opened the correct detail. Cookie-free requests were denied as above. No project, customer, authentication or email data changed. Focused local desktop and 390 px Playwright regression passed 6/6 (anonymous and non-admin access gates, project creation/board/card/navigation, API denial and no-store/noindex). ADM-004 is complete for the internal v1; real non-admin login remains a separate ADM-003 acceptance gate.
+
+- [x] Task ID: ADM-004
 
 ---
 
