@@ -147,7 +147,7 @@ Set up the database tables and Supabase Auth settings required for admin authent
 - A `profiles` table exists with auth user ID and role column.
 - An optional `admin_users` table exists for Phase 4A admin membership if profiles alone is insufficient.
 - Initial admin user is created in the Supabase Auth users table with role `admin`.
-- RLS is enabled on `profiles` so users can read their own role and admins can read all user roles.
+- RLS is enabled on `profiles` and direct browser table/column access is denied. The protected server verifies the authenticated identity and reads the role with the service-role client.
 
 ## Definition of Done
 
@@ -159,11 +159,11 @@ Set up the database tables and Supabase Auth settings required for admin authent
 **EST:** 3 SP
 
 **RT:**
-**QA:** Live Supabase Auth configuration and initial admin account still require external verification.
+**QA:** Production Auth settings and linked admin verified; #95 main CI and post-migration protected admin session passed on 22 Dec 2026.
 
-- [ ] Task ID: ADM-002 - **PARTIAL: repository implementation complete; live Supabase setup not verified**
+- [x] Task ID: ADM-002 - **Complete for the internal admin-only v1**
 
-> Repository implementation exists in `supabase/migrations/202508120001_create_profiles.sql` and `supabase/migrations/202508120002_create_admin_users.sql`, with RLS tests under `supabase/tests/`. To complete ADM-002, verify the live Supabase email/password and magic-link Auth settings, public sign-up policy, and at least one real admin user linked to a `profiles` row with `role = 'admin'`.
+> Repository implementation exists in `supabase/migrations/202508120001_create_profiles.sql` and `supabase/migrations/202508120002_create_admin_users.sql`, with RLS tests under `supabase/tests/`. The live Supabase email/password and magic-link Auth settings, public sign-up policy, and one confirmed admin linked to a `profiles` row with `role = 'admin'` were verified on 22 Dec 2026.
 
 ---
 
@@ -177,12 +177,14 @@ legacy browser-callable profile RPCs, preserving existing identities and roles.
 The historical acceptance criteria below for directly accessible personal
 profiles and browser role-management RPCs are superseded in v1; self-service
 profile management requires a separate future authenticated portal design.
-Production application and post-migration login verification remain open.
+Production application and live protected admin-session verification were completed on 22 Dec 2026; see the checkpoint below.
 The local compatibility rehearsal passed: all 15 migrations plus 12 SQL test
 files on a fresh PostgreSQL 17 database; a separate modeled legacy upgrade
 preserved existing admin/member roles, project status, message history and
 simulated provider acceptance, with legacy messages still excluded from send.
 The profile permission test and six admin DB suites also passed after upgrade. The final role-trigger regression also passed on both shapes, and 22 local admin authentication and access tests passed with synthetic credentials.
+
+**Production checkpoint (22 Dec 2026):** The explicitly authorized four migrations were applied from main commit `649996a8c1beb07537a0300bcc93e68512fe7a81` ([CI #51120871708](https://github.com/pikkst/Eventnexus.eu/actions/runs/51120871708)). Preflight verified table/column grants, recursive policies, historical draft/lease RPC body digests and constraints. Postflight confirmed the expected migration aliases, RLS on the protected tables, no direct anon/authenticated table or column rights, no profile/admin membership policies, and the trusted-role trigger. One linked confirmed admin, one project, two messages and one accepted delivery remained present; no old message was made customer-delivery eligible. The existing authenticated project detail loaded with status history and message preview; no live status change, draft save, or email was performed. See `supabase/migrations.md` for the canonical file-to-ledger mapping.
 
 ### ADM-002.1: Prevent users from promoting their own profile to admin
 
@@ -513,6 +515,8 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 **Production smoke checkpoint (21 Dec 2026, retry):** The corrected POST reached the durable claim and settled to unknown without a provider ID; Resend showed no matching POST. The test gate was removed and the production redeploy verified with no test button. Local Wrangler reproduced the cause: Workers rejects the fetch redirect mode `error` before transmission. Use `manual` and never follow or accept a redirect. Keep the existing uncertain attempt intact, the test gate off and general outbound mail disabled. A new live smoke requires explicit approval and a safe single-attempt plan.
 
 **In progress (21 Dec 2026):** The local receipt projection binds supported Resend outcomes to both the accepted provider ID and the frozen recipient. It keeps sending and delivery states separate, leaves early matching events retryable, and does not store a second copy of the recipient or message. Three parser tests and all five admin SQL fixtures passed on isolated PostgreSQL 17 with the full migration history. The existing signed webhook route and admin history now share an off-by-default receipt gate. With it on, admin history shows confirmed recipient-server acceptance or a known failure/complaint for an exactly matched message. If the receipt lookup fails, history falls back to Resend acceptance without claiming delivery. Desktop and 390px mobile checks passed with the gate on and off, along with existing signed-webhook, parser, and transport-state checks. Next: review the PR, apply the migration with separate approval, and verify provider configuration before activating the flag. This change does not send email or backfill previously handled events.
+
+**Production checkpoint (22 Dec 2026):** All four missing database migrations are now applied and confirmed. The existing authenticated test project opens, its audit history is empty as expected, the template preview works, and the two earlier messages remain visible with the accepted/unsent distinction. Customer-delivery eligible count is zero. No send, new draft, status transition, receipt backfill or feature flag change was performed. Resend lists the canonical `/api/webhooks/resend` endpoint as disabled and the separate `/api/inbound/resend` endpoint as enabled; the latter is not evidence that incoming replies are usable. The previous approved outbound smoke reached its test inbox, but the reply route remains unverified. Next: verify monitored EventNexus Reply-To/receiving inbox, verify the correct signed delivery webhook and secret without exposing it, activate receipt projection only after explicit operator approval, then perform a separately approved bounded send-and-reply smoke. Do not retry the historical accepted draft or open customer sends until these checks pass.
 
 - [ ] Task ID: ADM-006
 
