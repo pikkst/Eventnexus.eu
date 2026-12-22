@@ -1,0 +1,61 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import type { AdminSession } from '../../lib/auth/session';
+import { readInboundReview } from '../../lib/admin/inbound-mail-review';
+export const prerender = false;
+const { admin } = Astro.locals as { admin?: AdminSession };
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+if (admin?.role !== 'admin' || !admin.user?.id)
+  return Astro.redirect('/admin/login', 302);
+const inbox = await readInboundReview(admin);
+if (inbox.kind === 'unavailable') Astro.response.status = 503;
+---
+
+<BaseLayout
+  title="Saabunud kirjad | EventNexus"
+  description="Admini kirjad"
+  locale="et"
+>
+  <section class="mx-auto max-w-5xl px-5 py-8 sm:px-8">
+    <h1 class="text-3xl font-semibold text-slate-900">Saabunud kirjad</h1>
+    <p class="mt-2 text-slate-600">
+      Viimased kuni 50 kirja. Saatjaandmed on kontrollimata ega anna kellelegi
+      õigusi. Kirjad ei käivita automaatseid tegevusi.
+    </p>
+    {
+      inbox.kind !== 'ok' ? (
+        <p role="status" class="mt-5 rounded-md bg-amber-50 p-4">
+          Kirjade vaade pole praegu saadaval.
+        </p>
+      ) : !inbox.messages.length ? (
+        <p class="mt-5">Saabunud kirju pole veel.</p>
+      ) : (
+        <ul class="mt-6 divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white p-4">
+          {inbox.messages.map((message) => (
+            <li class="min-w-0 py-4">
+              <a
+                class="break-words font-semibold text-primary underline"
+                href={'/admin/mail/' + message.provider_id}
+                data-astro-prefetch="false"
+              >
+                {message.subject || 'Pealkirjata kiri'}
+              </a>
+              <p class="mt-1 break-words text-sm text-slate-700">
+                {message.sender}
+              </p>
+              <time
+                class="text-sm text-slate-600"
+                datetime={message.received_at}
+              >
+                {new Date(message.received_at).toLocaleString('et-EE', {
+                  timeZone: 'Europe/Tallinn',
+                })}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  </section>
+</BaseLayout>
