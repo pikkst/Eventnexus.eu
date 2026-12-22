@@ -1,5 +1,6 @@
 ---
 import { previewCustomerDraftRecipient } from '../../../lib/admin/project-customer-drafts';
+import ProjectCustomerSend from '../../../components/ProjectCustomerSend.astro';
 import ProjectMessageComposer from '../../../components/ProjectMessageComposer.astro';
 import ProjectMailTestButton from '../../../components/ProjectMailTestButton.astro';
 import { readProjectMailTestGate } from '../../../lib/admin/project-mail-test-gate';
@@ -316,6 +317,26 @@ if (lead) {
                         <p class="mt-2 whitespace-pre-wrap break-words">
                           {message.body}
                         </p>
+                        {message.customerSendEligible &&
+                          message.emailStatus === 'not_sent' &&
+                          lead?.email &&
+                          previewCustomerDraftRecipient(
+                            process.env,
+                            lead.email
+                          ) && (
+                            <ProjectCustomerSend
+                              action={
+                                '/admin/projects/' +
+                                project.id +
+                                '/messages/' +
+                                message.id +
+                                '/customer-send'
+                              }
+                              recipient={lead.email}
+                              subject={message.subject}
+                              body={message.body}
+                            />
+                          )}
                         {testDraft === message.id &&
                           message.sender_type === 'admin' &&
                           !message.sent_via_email &&

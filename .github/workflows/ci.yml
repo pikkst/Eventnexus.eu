@@ -134,3 +134,8 @@ jobs:
         env:
           EVENTNEXUS_TEST_CUSTOMER_DRAFTS: '1'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'customer draft is opt-in'
+
+      - name: Verify the confirmed customer send path without provider access
+        env:
+          EVENTNEXUS_TEST_CUSTOMER_SEND: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'confirmed customer send is gated'

@@ -12,6 +12,10 @@ const smokeId = '4775d940-d417-45cc-8a45-495e5c52cb64';
 const testUiConfigured = process.env.EVENTNEXUS_TEST_SMOKE_UI === '1';
 const customerDraftsConfigured =
   process.env.EVENTNEXUS_TEST_CUSTOMER_DRAFTS === '1';
+const customerSendConfigured =
+  process.env.EVENTNEXUS_TEST_CUSTOMER_SEND === '1';
+const customerSendId = 'c0d0e01f-332c-49cc-a126-9943d897e840';
+const customerClaimRpc = '/rest/v1/rpc/claim_customer_project_message_delivery';
 const customerDraftRpc = '/rest/v1/rpc/save_customer_project_message_draft';
 const email = 'admin-fixture@example.test';
 const cookie = (marker: string) => `sb-access-token=synthetic-${marker}`;
@@ -139,6 +143,31 @@ const stub = createServer((req, res) => {
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
+  }
+  if (url.pathname === customerClaimRpc) {
+    // Never return a lease; integration tests cannot send real mail.
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const q = JSON.parse(body);
+      if (
+        q.p_message_id !== customerSendId ||
+        q.p_project_id !== id ||
+        q.p_actor_id !== id ||
+        q.p_from !== 'sender@example.test'
+      )
+        return json({ kind: 'unavailable' });
+      if (
+        q.p_confirmed_to !== fixtureLead.email ||
+        q.p_confirmed_subject !== 'Eligible synthetic message' ||
+        q.p_confirmed_body !== 'Synthetic confirmation body'
+      )
+        return json({ kind: 'confirmation_changed' });
+      return json({ kind: 'busy' });
+    });
+    return;
   }
   if (url.pathname === '/rest/v1/rpc/claim_project_message_delivery') {
     // Never return a claim: an integration test cannot reach the real provider.
@@ -379,6 +408,22 @@ const stub = createServer((req, res) => {
     )
       return json({}, 503);
     return json([
+      ...(customerSendConfigured
+        ? [
+            {
+              id: customerSendId,
+              project_id: id,
+              created_at: '2026-12-22T01:00:00Z',
+              sender_type: 'admin',
+              subject: 'Eligible synthetic message',
+              body: 'Synthetic confirmation body',
+              sent_via_email: false,
+              customer_delivery_eligible: true,
+              draft_admin_id: id,
+              draft_lead_id: fixtureLead.id,
+            },
+          ]
+        : []),
       ...[...drafts.values()].map((raw) => {
         const draft = JSON.parse(raw);
         return {
@@ -425,9 +470,11 @@ test.beforeAll(async () => {
     EVENTNEXUS_PROJECT_MAIL_TEST_PROJECT: id,
     EVENTNEXUS_PROJECT_MAIL_TEST_DRAFT: smokeId,
     EVENTNEXUS_PROJECT_MAIL_TEST_RECIPIENT: fixtureLead.email,
-    EVENTNEXUS_PROJECT_MAIL_CLIENT_ENABLED: customerDraftsConfigured
+    EVENTNEXUS_PROJECT_MAIL_SEND_ENABLED: customerSendConfigured
       ? 'true'
       : 'false',
+    EVENTNEXUS_PROJECT_MAIL_CLIENT_ENABLED:
+      customerDraftsConfigured || customerSendConfigured ? 'true' : 'false',
     RESEND_API_KEY: 'synthetic-only-key',
     RESEND_WEBHOOK_SECRET: receiptSecret,
     WEBHOOK_TEST_MODE: 'false',
@@ -1468,4 +1515,104 @@ test('customer draft is opt-in, previews the inquiry address and never sends', a
     false
   );
   await expect(composer.getByRole('button', { name: /^Send/i })).toHaveCount(0);
+});
+
+test('confirmed customer send is gated and does not claim without exact confirmation', async ({
+  context,
+  page,
+  request,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  await page.goto(base + '/admin/projects/' + id);
+  const control = page.getByText('Review and send to customer', {
+    exact: true,
+  });
+  const endpoint =
+    base +
+    '/admin/projects/' +
+    id +
+    '/messages/' +
+    customerSendId +
+    '/customer-send';
+  const headers = {
+    origin: base,
+    cookie: cookie('admin'),
+    'x-eventnexus-confirm': 'send-customer-draft',
+  };
+  const form = {
+    to: fixtureLead.email,
+    subject: 'Eligible synthetic message',
+    text: 'Synthetic confirmation body',
+  };
+  const from = calls.length;
+  if (!customerSendConfigured) {
+    await expect(control).toHaveCount(0);
+    expect((await request.post(endpoint, { headers, form })).status()).toBe(
+      404
+    );
+    expect(calls.slice(from)).not.toContain(customerClaimRpc);
+    return;
+  }
+  await expect(control).toHaveCount(1);
+  expect(
+    (
+      await request.post(endpoint, {
+        headers: { ...headers, cookie: cookie('member') },
+        form,
+      })
+    ).status()
+  ).toBe(403);
+  expect(
+    (
+      await request.post(endpoint, {
+        headers: { ...headers, origin: 'https://elsewhere.example.test' },
+        form,
+      })
+    ).status()
+  ).toBe(403);
+  expect(
+    (
+      await request.post(endpoint, {
+        headers: { origin: base, cookie: cookie('admin') },
+        form,
+      })
+    ).status()
+  ).toBe(400);
+  expect(
+    (
+      await request.post(endpoint, {
+        headers,
+        form: { ...form, extra: 'forbidden' },
+      })
+    ).status()
+  ).toBe(400);
+  expect(calls.slice(from)).not.toContain(customerClaimRpc);
+  const changed = await request.post(endpoint, {
+    headers,
+    form: { ...form, to: 'changed@example.test' },
+  });
+  expect(changed.status()).toBe(409);
+  expect(await changed.json()).toEqual({ kind: 'confirmation_changed' });
+  await control.click();
+  const box = page.getByRole('checkbox', {
+    name: 'Confirm this exact recipient and message',
+  });
+  const send = page.getByRole('button', { name: 'Send to customer' });
+  await expect(send).toBeDisabled();
+  await expect(
+    page.getByText('To: ' + fixtureLead.email, { exact: true })
+  ).toBeVisible();
+  await box.check();
+  await send.click();
+  await expect(
+    page.getByText(
+      'Outcome not confirmed. Check communication history; do not resend this draft.'
+    )
+  ).toBeVisible();
+  await expect(send).toBeDisabled();
+  expect(calls.slice(from).filter((c) => c === customerClaimRpc)).toHaveLength(
+    2
+  );
 });

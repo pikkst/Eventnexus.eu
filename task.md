@@ -421,6 +421,8 @@ Implement the project detail page showing lead data, internal notes, status trac
 
 ### ADM-006: Implement admin client messaging API and UI shell
 
+**Customer send confirmation (22 Dec 2026):** The administrator must confirm the exact current inquiry address and saved message. A distinct disabled-by-default send gate and service-only claim prevent replay, stale content and legacy draft sending. The provider receives only a matching frozen payload. Production activation and migration verification remain separate.
+
 **Customer draft composer (22 Dec 2026):** The admin can explicitly choose customer delivery, preview the current linked inquiry address and exact message, and save through the separate customer draft RPC. This is disabled by default; internal drafts are unchanged and there is no customer send button or provider call. The send action and final address/content confirmation are the next slice. Production enablement also requires the migration and admin access verification.
 
 **Customer sending preparation (22 Dec 2026):** A draft must be created explicitly for customer delivery. The service-only database claim checks the confirmed address and saved subject/body against the current linked inquiry and draft, takes one durable lease, and does not retry an uncertain attempt. Existing drafts and the internal smoke path are unchanged. A fresh, network-isolated PostgreSQL 17 database applied all 14 migrations and passed all six admin fixtures. The customer send UI, route and production rollout remain separate and off.
