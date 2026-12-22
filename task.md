@@ -423,6 +423,12 @@ Implement the project detail page showing lead data, internal notes, status trac
 
 ### ADM-006: Implement admin client messaging API and UI shell
 
+**Client sending rollout (22 Dec 2026):** The draft editor, durable delivery store and one-inbox Resend smoke are verified, but production does not have a general customer send route or switch. The delivery receipt store is also not installed. Do not repurpose the internal smoke settings to deliver customer mail.
+
+- [ ] Add a separate, default-off, admin-only single-draft send action. Show the saved subject, exact message and linked inquiry address before explicit confirmation. Resolve the address server-side; if it no longer matches the confirmed address, stop before a provider call. Existing internal test drafts must not become eligible automatically.
+- [ ] Preserve the existing durable claim, frozen content, idempotency and bounded provider request. No bulk or automatic send; no automatic retry after an uncertain result. Test authorization, changed recipient, duplicate clicks, lost provider response, and disabled settings with synthetic data.
+- [ ] Apply and verify the reviewed delivery receipt migration separately. Verify the signed Resend receipt path before enabling the customer send action. Report provider acceptance separately from receiving-server delivery; do not claim inbox placement.
+
 **Production smoke (21 Dec 2026):** After [#86](https://github.com/pikkst/Eventnexus.eu/pull/86) and green main CI, exactly one approved retry reached the test inbox. Resend reported delivery and the test inbox independently confirmed arrival. The single-draft gate was removed and the production send button was verified absent. No customer sending was enabled.
 
 **In progress (21 Dec 2026):** Project history distinguishes saved drafts, a started send, Resend acceptance, rejection and unknown outcomes using the existing delivery rows. It never presents provider acceptance as delivery. Persisting verified, per-recipient Resend delivery events and surfacing their final outcomes are separate next work.
