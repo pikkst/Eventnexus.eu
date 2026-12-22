@@ -22,6 +22,7 @@ function readClaim(value: unknown): ClaimResult {
   if (
     kind === 'busy' ||
     kind === 'already_accepted' ||
+    kind === 'confirmation_changed' ||
     kind === 'needs_reconciliation'
   )
     return { kind };
@@ -66,7 +67,13 @@ export function createProjectDeliveryStore(
     projectId,
     adminId,
     sender,
-  }: { projectId: string; adminId: string; sender: string }
+    confirmation,
+  }: {
+    projectId: string;
+    adminId: string;
+    sender: string;
+    confirmation?: { to: string; subject: string; text: string };
+  }
 ): DeliveryStore {
   const valid =
     uuid.test(projectId) &&
@@ -76,13 +83,29 @@ export function createProjectDeliveryStore(
   return {
     async claim(draftId) {
       if (!valid || !uuid.test(draftId)) return { kind: 'unavailable' };
-      const { data, error } = await rpc('claim_project_message_delivery', {
-        p_project_id: projectId,
-        p_message_id: draftId,
-        p_actor_id: adminId,
-        p_from: sender,
-      });
-      return error ? { kind: 'unavailable' } : readClaim(data);
+      const { data, error } = await rpc(
+        confirmation
+          ? 'claim_customer_project_message_delivery'
+          : 'claim_project_message_delivery',
+        {
+          p_project_id: projectId,
+          p_message_id: draftId,
+          p_actor_id: adminId,
+          p_from: sender,
+          ...(confirmation
+            ? {
+                p_confirmed_to: confirmation.to,
+                p_confirmed_subject: confirmation.subject,
+                p_confirmed_body: confirmation.text,
+              }
+            : {}),
+        }
+      );
+      if (error) return { kind: 'unavailable' };
+      const claim = readClaim(data);
+      if (confirmation && claim.kind === 'claimed' && claim.previouslyUncertain)
+        return { kind: 'needs_reconciliation' };
+      return claim;
     },
     async settle(draftId, token, state) {
       if (!valid || !uuid.test(draftId) || !uuid.test(token)) return false;

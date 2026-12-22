@@ -122,9 +122,13 @@ Current status:
 
 - implemented as webhook receiver
 
+### `EVENTNEXUS_PROJECT_MAIL_SEND_ENABLED`
+
+Default off. Requires the client draft flag, reviewed migrations and admin access verification, and the internal test flag off. Sends one explicitly confirmed saved and eligible customer draft. The current inquiry email and exact content must match the database claim; uncertain attempts are never reclaimed. No bulk or automatic sending. Keep off pending explicit production rollout.
+
 ### `EVENTNEXUS_PROJECT_MAIL_CLIENT_ENABLED`
 
-Default: `false`. Exact `true` enables the admin-only customer draft preview and save path after the customer-draft migration. Keep disabled in production until rollout is explicitly approved. This slice does not include a send action or call Resend. Internal draft and test-email controls are independent.
+Default: `false`. Exact `true` enables the admin-only customer draft preview and save path after the customer-draft migration. Keep disabled in production until rollout is explicitly approved. This flag alone never sends an email: the separate customer send flag is also required. Internal draft and test-email controls are independent.
 
 ### `EVENTNEXUS_PROJECT_MAIL_RECEIPTS_ENABLED`
 

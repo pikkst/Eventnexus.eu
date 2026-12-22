@@ -27,7 +27,11 @@ type Claim =
     }
   | {
       kind:
-        'busy' | 'already_accepted' | 'needs_reconciliation' | 'unavailable';
+        | 'busy'
+        | 'already_accepted'
+        | 'needs_reconciliation'
+        | 'confirmation_changed'
+        | 'unavailable';
     };
 
 export interface DeliveryStore {

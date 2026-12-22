@@ -1,0 +1,99 @@
+---
+const { action, recipient, subject, body } = Astro.props as {
+  action: string;
+  recipient: string;
+  subject: string;
+  body: string;
+};
+---
+
+<eventnexus-customer-send
+  data-action={action}
+  data-to={recipient}
+  data-subject={subject}
+  data-text={body}
+  class="mt-4 block rounded border border-slate-300 p-3"
+>
+  <details>
+    <summary class="cursor-pointer font-semibold"
+      >Review and send to customer</summary
+    >
+    <p class="mt-3 break-words">To: {recipient}</p>
+    <p class="break-words font-semibold">Subject: {subject}</p>
+    <p class="mt-2 whitespace-pre-wrap break-words">{body}</p>
+    <label class="mt-3 block"
+      ><input type="checkbox" disabled /> Confirm this exact recipient and message</label
+    >
+    <button
+      type="button"
+      class="mt-2 rounded bg-primary px-3 py-2 text-white"
+      disabled>Send to customer</button
+    >
+    <p role="status" class="mt-2"></p>
+  </details>
+</eventnexus-customer-send>
+<script>
+  class EventNexusCustomerSend extends HTMLElement {
+    connectedCallback() {
+      const confirm = this.querySelector('input');
+      const send = this.querySelector('button');
+      const status = this.querySelector('[role="status"]');
+      const { action, to, subject, text } = this.dataset;
+      if (
+        !confirm ||
+        !send ||
+        !status ||
+        !action ||
+        !to ||
+        !subject ||
+        !text ||
+        send.dataset.bound
+      )
+        return;
+      send.dataset.bound = 'true';
+      confirm.disabled = false;
+      confirm.checked = false;
+      let attempted = false;
+      confirm.onchange = () => {
+        send.disabled = attempted || !confirm.checked;
+      };
+      send.onclick = async () => {
+        if (attempted || !confirm.checked || send.disabled) return;
+        attempted = true;
+        confirm.disabled = send.disabled = true;
+        status.textContent = 'Submitting message…';
+        try {
+          const response = await fetch(action, {
+            method: 'POST',
+            mode: 'same-origin',
+            redirect: 'error',
+            signal: AbortSignal.timeout(20000),
+            headers: { 'x-eventnexus-confirm': 'send-customer-draft' },
+            body: new URLSearchParams({ to, subject, text }),
+          });
+          const payload = await response.json();
+          if (
+            response.ok &&
+            (payload.kind === 'accepted' || payload.kind === 'already_accepted')
+          ) {
+            status.textContent = 'Accepted by Resend; delivery not confirmed.';
+          } else if (payload.kind === 'confirmation_changed') {
+            status.textContent =
+              'Recipient or message changed. Reload and review before deciding again.';
+          } else if (payload.kind === 'rejected') {
+            status.textContent =
+              'Send rejected. Check the cause before creating another draft.';
+          } else {
+            status.textContent =
+              'Outcome not confirmed. Check communication history; do not resend this draft.';
+          }
+        } catch {
+          status.textContent =
+            'Outcome not confirmed. Check communication history; do not resend this draft.';
+        }
+      };
+    }
+  }
+  if (!customElements.get('eventnexus-customer-send'))
+    customElements.define('eventnexus-customer-send', EventNexusCustomerSend);
+</script>

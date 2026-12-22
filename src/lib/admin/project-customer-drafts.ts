@@ -19,3 +19,12 @@ export function previewCustomerDraftRecipient(
     ? address
     : null;
 }
+
+/** Independently gated actual sending: never overlap the internal test switch. */
+export function customerSendEnabled(env: Env) {
+  return (
+    customerDraftsEnabled(env) &&
+    env.EVENTNEXUS_PROJECT_MAIL_SEND_ENABLED === 'true' &&
+    env.EVENTNEXUS_PROJECT_MAIL_TEST_ENABLED !== 'true'
+  );
+}

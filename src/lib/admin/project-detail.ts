@@ -4,6 +4,7 @@ import {
   projectMailReceiptsEnabled,
   type ProjectDeliveryReceipt,
 } from '../webhooks/project-delivery-receipt';
+import { customerSendEnabled } from './project-customer-drafts';
 import { choices } from './project-board';
 
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -97,6 +98,7 @@ type Message = {
   body: string;
   sent_via_email: boolean;
   emailStatus: EmailStatus | null;
+  customerSendEligible: boolean;
 };
 type History =
   | { kind: 'ok'; messages: Message[]; hasMore: boolean }
@@ -262,13 +264,23 @@ async function readReceiptStates(
 
 async function readHistory(
   client: ReturnType<typeof getSupabaseServerClient>,
-  id: string
+  id: string,
+  actorId: string,
+  leadId: string | null
 ): Promise<History> {
   const limit = 10;
+  const enabled = customerSendEnabled(process.env);
   try {
     const { data, error } = await client
       .from('project_messages')
-      .select(messageFields.join(','))
+      .select(
+        [
+          ...messageFields,
+          ...(enabled
+            ? ['customer_delivery_eligible', 'draft_admin_id', 'draft_lead_id']
+            : []),
+        ].join(',')
+      )
       .eq('project_id', id)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -300,6 +312,14 @@ async function readHistory(
         body,
         sent_via_email,
         emailStatus: null,
+        customerSendEligible:
+          enabled &&
+          row.customer_delivery_eligible === true &&
+          row.draft_admin_id === actorId &&
+          leadId !== null &&
+          row.draft_lead_id === leadId &&
+          sender_type === 'admin' &&
+          !sent_via_email,
       });
     }
     const visible = messages.slice(0, limit);
@@ -354,7 +374,11 @@ export async function readProjectDetail(
     if (!data.length) return { kind: 'not_found' };
     const project = decodeProject(data[0], id);
     if (!project || data.length !== 1) return { kind: 'unavailable' };
-    return { kind: 'ok', project, history: await readHistory(client, id) };
+    return {
+      kind: 'ok',
+      project,
+      history: await readHistory(client, id, admin.user.id, project.lead_id),
+    };
   } catch {
     return { kind: 'unavailable' };
   }
