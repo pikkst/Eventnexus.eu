@@ -142,7 +142,7 @@ Server-only, off unless set to `true`. Enable only after the additive inbound re
 
 ### `EVENTNEXUS_INBOUND_MAIL_RECIPIENT`
 
-One explicit bare mailbox address for the EventNexus inbound review. Other account recipients and ambiguous forwarding or multiple recipients are ignored before database access.
+One explicit bare mailbox address for the EventNexus inbound review. Events not matching this declared recipient and ambiguous forwarding or multiple recipients are ignored before database access. This filter alone does not establish SMTP envelope isolation: keep the feature off until provider destination evidence or domain/account isolation is verified. Do not broaden shared-account credential access.
 
 ### `RESEND_INBOUND_WEBHOOK_SECRET`
 

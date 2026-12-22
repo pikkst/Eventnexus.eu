@@ -23,7 +23,12 @@ BEGIN
     VALUES(p_provider_id, p_sender, p_recipient, p_subject, p_received_at)
     ON CONFLICT (provider_id) DO NOTHING;
   IF FOUND THEN RETURN 'recorded'; END IF;
-  RETURN 'duplicate';
+  IF EXISTS (
+    SELECT 1 FROM public.inbound_mail_review WHERE provider_id = p_provider_id
+      AND sender = p_sender AND recipient = p_recipient
+      AND subject = p_subject AND received_at = p_received_at
+  ) THEN RETURN 'duplicate'; END IF;
+  RETURN 'conflict';
 END $$;
 REVOKE ALL ON FUNCTION public.record_inbound_mail_review(uuid,text,text,text,timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;

@@ -22,6 +22,12 @@ const event = {
 const metadata = inboundMetadata(event, mailbox)!;
 const admin = { role: 'admin' as const, user: { id: 'fixture-admin' } };
 test('inbound metadata isolates exact single mailbox and never persists raw fields', () => {
+  expect(
+    inboundMetadata(
+      { ...event, data: { ...data, from: 'Acme <client@example.test>' } },
+      mailbox
+    )
+  ).toEqual(metadata);
   expect(metadata).toEqual({
     provider_id: id,
     recipient: mailbox,
@@ -37,7 +43,7 @@ test('inbound metadata isolates exact single mailbox and never persists raw fiel
     { cc: ['other@example.test'] },
     { bcc: ['other@example.test'] },
     { received_for: ['other@example.test'] },
-    { from: 'display <client@example.test>' },
+    { from: 'display <client@example.test>, other@example.test' },
     { email_id: 'bad' },
     { subject: null },
   ]) {

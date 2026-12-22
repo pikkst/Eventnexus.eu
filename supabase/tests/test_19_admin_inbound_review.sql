@@ -22,8 +22,10 @@ BEGIN
   SET LOCAL ROLE service_role;
   SELECT public.record_inbound_mail_review(item,'client@example.test','admin@example.test','Original',now()) INTO result;
   IF result <> 'recorded' THEN RAISE EXCEPTION 'Initial insertion failed'; END IF;
-  SELECT public.record_inbound_mail_review(item,'other@example.test','other@example.test','Modified',now()) INTO result;
+  SELECT public.record_inbound_mail_review(item,'client@example.test','admin@example.test','Original',now()) INTO result;
   IF result <> 'duplicate' THEN RAISE EXCEPTION 'Replay not deduplicated'; END IF;
+  SELECT public.record_inbound_mail_review(item,'other@example.test','other@example.test','Modified',now()) INTO result;
+  IF result <> 'conflict' THEN RAISE EXCEPTION 'Conflicting replay acknowledged'; END IF;
   IF (SELECT count(*) FROM public.inbound_mail_review WHERE provider_id=item AND subject='Original' AND recipient='admin@example.test') <> 1
     THEN RAISE EXCEPTION 'Replay changed metadata'; END IF;
   BEGIN

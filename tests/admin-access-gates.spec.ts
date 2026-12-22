@@ -350,7 +350,16 @@ const stub = createServer((req, res) => {
         row.p_recipient !== inboundMailbox
       )
         return json({}, 400);
-      if (inboundRows.has(row.p_provider_id)) return json('duplicate');
+      const existing = inboundRows.get(row.p_provider_id);
+      if (existing)
+        return json(
+          existing.sender === row.p_sender &&
+            existing.recipient === row.p_recipient &&
+            existing.subject === row.p_subject &&
+            existing.received_at === row.p_received_at
+            ? 'duplicate'
+            : 'conflict'
+        );
       inboundRows.set(row.p_provider_id, {
         provider_id: row.p_provider_id,
         sender: row.p_sender,
@@ -1772,7 +1781,7 @@ test('signed inbound review route records metadata once and shows it only to adm
   inboundRows.clear();
   const data = {
     email_id: inboundProvider,
-    from: 'sender@example.test',
+    from: 'Acme <sender@example.test>',
     to: [inboundMailbox],
     cc: [],
     bcc: [],
@@ -1837,9 +1846,13 @@ test('signed inbound review route records metadata once and shows it only to adm
       true,
       'fresh-event-id'
     );
-    expect(await duplicate.json()).toEqual({ kind: 'duplicate' });
+    expect(duplicate.status()).toBe(409);
+    expect(await duplicate.json()).toEqual({ kind: 'conflict' });
     expect(inboundRows.size).toBe(1);
     expect(inboundRows.get(inboundProvider)?.subject).toBe(data.subject);
+    expect(inboundRows.get(inboundProvider)?.sender).toBe(
+      'sender@example.test'
+    );
     const beforeGuest = calls.length;
     expect(
       (

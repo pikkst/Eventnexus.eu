@@ -81,6 +81,7 @@ export const POST: APIRoute = async ({ request }) => {
     });
     if (!error && (data === 'recorded' || data === 'duplicate'))
       return reply(data, 200);
+    if (!error && data === 'conflict') return reply('conflict', 409);
   } catch {
     /* No private provider fields in logs or responses. */
   }

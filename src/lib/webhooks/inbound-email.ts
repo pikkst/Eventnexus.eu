@@ -18,7 +18,9 @@ function bareMailbox(value: unknown): string | null {
     : null;
 }
 // Forwarding and multi-recipient cases are deliberately not admitted. Received-for
-// is derived from message headers and cannot establish authorization.
+// is derived from message headers and cannot establish authorization. To is
+// likewise not proven to be an SMTP envelope recipient by the signed webhook.
+// Keep production disabled pending provider destination evidence or isolation.
 export function isExactInboxRecipient(
   data: Record<string, unknown>,
   mailbox: string
@@ -63,7 +65,9 @@ export function inboundMetadata(
     !isExactInboxRecipient(data, mailbox)
   )
     return null;
-  const sender = bareMailbox(data.from);
+  // The provider documents both bare and display-name forms. Sender remains
+  // untrusted; normalize a single mailbox, never treat it as authorization.
+  const sender = receiptSenderMailbox(data.from);
   if (
     !sender ||
     typeof data.email_id !== 'string' ||
