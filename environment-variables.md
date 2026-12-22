@@ -122,6 +122,10 @@ Current status:
 
 - implemented as webhook receiver
 
+### `EVENTNEXUS_PROJECT_MAIL_CLIENT_ENABLED`
+
+Default: `false`. Exact `true` enables the admin-only customer draft preview and save path after the customer-draft migration. Keep disabled in production until rollout is explicitly approved. This slice does not include a send action or call Resend. Internal draft and test-email controls are independent.
+
 ### `EVENTNEXUS_PROJECT_MAIL_RECEIPTS_ENABLED`
 
 Server-only, off unless set to `true`. This enables recording supported signed Resend delivery events and displaying matched receipts in admin project history. It does not enable sending email.

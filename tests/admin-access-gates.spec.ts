@@ -10,6 +10,9 @@ test.describe.configure({ mode: 'default' });
 const id = 'a0fab056-51c7-4744-aa02-cf749b459707';
 const smokeId = '4775d940-d417-45cc-8a45-495e5c52cb64';
 const testUiConfigured = process.env.EVENTNEXUS_TEST_SMOKE_UI === '1';
+const customerDraftsConfigured =
+  process.env.EVENTNEXUS_TEST_CUSTOMER_DRAFTS === '1';
+const customerDraftRpc = '/rest/v1/rpc/save_customer_project_message_draft';
 const email = 'admin-fixture@example.test';
 const cookie = (marker: string) => `sb-access-token=synthetic-${marker}`;
 const expired = 'sb-access-token=expired; sb-refresh-token=synthetic-refresh';
@@ -146,7 +149,10 @@ const stub = createServer((req, res) => {
       req.method === 'POST' ? 200 : 403
     );
   }
-  if (url.pathname === '/rest/v1/rpc/save_project_message_draft') {
+  if (
+    url.pathname === '/rest/v1/rpc/save_project_message_draft' ||
+    url.pathname === customerDraftRpc
+  ) {
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
       return json({}, 403);
     let body = '';
@@ -419,6 +425,9 @@ test.beforeAll(async () => {
     EVENTNEXUS_PROJECT_MAIL_TEST_PROJECT: id,
     EVENTNEXUS_PROJECT_MAIL_TEST_DRAFT: smokeId,
     EVENTNEXUS_PROJECT_MAIL_TEST_RECIPIENT: fixtureLead.email,
+    EVENTNEXUS_PROJECT_MAIL_CLIENT_ENABLED: customerDraftsConfigured
+      ? 'true'
+      : 'false',
     RESEND_API_KEY: 'synthetic-only-key',
     RESEND_WEBHOOK_SECRET: receiptSecret,
     WEBHOOK_TEST_MODE: 'false',
@@ -1376,4 +1385,87 @@ test('dashboard distinguishes a source outage from an empty list', async ({
   } finally {
     dashboardFixture = null;
   }
+});
+
+test('customer draft is opt-in, previews the inquiry address and never sends', async ({
+  context,
+  page,
+  request,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  await page.goto(base + '/admin/projects/' + id);
+  const composer = page.getByRole('region', { name: 'Draft a client message' });
+  const choice = composer.getByRole('checkbox', {
+    name: 'Prepare for customer delivery',
+  });
+  const url = base + '/admin/projects/' + id + '/customer-drafts';
+  const headers = { origin: base, cookie: cookie('admin') };
+  const form = {
+    id: '39a9605c-dd1e-4bb5-b950-441adef657bc',
+    type: 'custom',
+    subject: 'Customer draft test',
+    body: 'Synthetic body only.',
+  };
+  const from = calls.length;
+  if (!customerDraftsConfigured) {
+    await expect(choice).toHaveCount(0);
+    expect((await request.post(url, { headers, form })).status()).toBe(404);
+    expect(calls.slice(from)).not.toContain(customerDraftRpc);
+    return;
+  }
+  await expect(choice).not.toBeChecked();
+  expect(
+    (
+      await request.post(url, {
+        headers: { ...headers, cookie: cookie('member') },
+        form,
+      })
+    ).status()
+  ).toBe(403);
+  expect(
+    (
+      await request.post(url, {
+        headers: { ...headers, origin: 'https://other.example.test' },
+        form,
+      })
+    ).status()
+  ).toBe(403);
+  expect(
+    (
+      await request.post(url, {
+        headers,
+        form: { ...form, email: 'supplied@example.test' },
+      })
+    ).status()
+  ).toBe(400);
+  expect(calls.slice(from)).not.toContain(customerDraftRpc);
+  await choice.check();
+  await composer.getByLabel('Message subject').fill(form.subject);
+  await composer.getByLabel('Message body').fill(form.body);
+  const save = composer.getByRole('button', { name: 'Save customer draft' });
+  await expect(save).toBeDisabled();
+  await composer.getByRole('button', { name: 'Preview message' }).click();
+  await expect(
+    composer.getByText('Current inquiry email: ' + fixtureLead.email)
+  ).toBeVisible();
+  await expect(composer.getByText(form.body, { exact: true })).toBeVisible();
+  await composer.getByLabel('Message body').fill('Revised synthetic body.');
+  await expect(save).toBeDisabled();
+  await expect(
+    composer.getByText('Current inquiry email: ' + fixtureLead.email)
+  ).not.toBeVisible();
+  await composer.getByRole('button', { name: 'Preview message' }).click();
+  await save.click();
+  await expect(
+    composer.getByText('Customer draft saved. No email was sent.')
+  ).toBeVisible();
+  expect(
+    calls.slice(from).filter((call) => call === customerDraftRpc)
+  ).toHaveLength(1);
+  expect(calls.slice(from).some((call) => call.includes('/rpc/claim_'))).toBe(
+    false
+  );
+  await expect(composer.getByRole('button', { name: /^Send/i })).toHaveCount(0);
 });
