@@ -1112,14 +1112,18 @@ test('verified delivery webhook feeds only the scoped admin history', async ({
   const postReceipt = async (
     eventId: string,
     recipient = fixtureLead.email,
-    state = 'delivered'
+    state = 'delivered',
+    from: unknown = 'Event Nexus <sender@example.test>',
+    provider = receiptProvider,
+    recipients = [recipient]
   ) => {
     const data = JSON.stringify({
       type: 'email.' + state,
       created_at: '2026-12-21T16:00:00.123456Z',
       data: {
-        email_id: receiptProvider,
-        to: [recipient],
+        email_id: provider,
+        from,
+        to: recipients,
         subject: 'Must not be forwarded',
       },
     });
@@ -1149,8 +1153,98 @@ test('verified delivery webhook feeds only the scoped admin history', async ({
     expect((await postReceipt('receipt-match')).status()).toBe(200);
     const duplicate = await postReceipt('receipt-match');
     expect(await duplicate.json()).toEqual({ ok: true, duplicate: true });
+    const beforeUnrelated = calls.length;
     expect(
       (await postReceipt('unsupported', fixtureLead.email, 'opened')).status()
+    ).toBe(200);
+    expect(
+      (
+        await postReceipt(
+          'other-sender',
+          fixtureLead.email,
+          'delivered',
+          'Other <sender@other.test>'
+        )
+      ).status()
+    ).toBe(200);
+    expect(
+      (
+        await postReceipt(
+          'missing-sender',
+          fixtureLead.email,
+          'delivered',
+          null
+        )
+      ).status()
+    ).toBe(200);
+    expect(
+      (
+        await postReceipt(
+          'multiple-recipients',
+          fixtureLead.email,
+          'delivered',
+          'sender@example.test',
+          receiptProvider,
+          [fixtureLead.email, 'other@example.test']
+        )
+      ).status()
+    ).toBe(200);
+    expect(
+      (
+        await postReceipt(
+          'invalid-id',
+          fixtureLead.email,
+          'delivered',
+          'sender@example.test',
+          'invalid'
+        )
+      ).status()
+    ).toBe(200);
+    const signRaw = (raw: string, valid = true) => {
+      const date = new Date();
+      return {
+        'content-type': 'application/json',
+        'webhook-id': 'raw-fixture',
+        'webhook-timestamp': String(Math.floor(date.getTime() / 1000)),
+        'webhook-signature': valid
+          ? webhook.sign('raw-fixture', date, raw)
+          : 'invalid',
+      };
+    };
+    for (const [raw, valid, status] of [
+      ['{"broken":', true, 400],
+      ['{"broken":', false, 401],
+      [
+        JSON.stringify({
+          type: 'email.delivered',
+          data: { from: 'sender@example.test' },
+        }),
+        false,
+        401,
+      ],
+      [JSON.stringify({ padding: 'x'.repeat(64 * 1024) }), true, 413],
+      ['null', true, 200],
+    ] as const) {
+      expect(
+        (
+          await context.request.post(base + '/api/webhooks/resend', {
+            data: Buffer.from(raw),
+            headers: signRaw(raw, valid),
+          })
+        ).status()
+      ).toBe(status);
+    }
+    expect(calls.slice(beforeUnrelated)).toEqual([]);
+    expect(
+      (
+        await postReceipt(
+          'unknown-provider',
+          fixtureLead.email,
+          'delivered',
+          'sender@example.test',
+          '00000000-0000-4000-8000-000000000001'
+        )
+      ).status()
     ).toBe(200);
 
     await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -1191,10 +1285,10 @@ test('verified delivery webhook feeds only the scoped admin history', async ({
     expect(calls.slice(beforeMember)).not.toContain(receiptPath);
     expect(
       calls.slice(before).filter((call) => call === receiptRpc)
-    ).toHaveLength(5);
+    ).toHaveLength(6);
     expect(
       calls.slice(before).filter((call) => call === '/rest/v1/webhook_events')
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(calls.slice(before)).not.toContain(
       '/rest/v1/rpc/claim_project_message_delivery'
     );
