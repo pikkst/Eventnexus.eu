@@ -60,6 +60,16 @@ let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
 let statusCalls = 0;
+const trackingRpc = '/rest/v1/rpc/update_project_tracking';
+let trackingFixture: {
+  tracking_revision: number;
+  admin_notes: string | null;
+  lead_score: number;
+  next_action: string | null;
+  follow_up_date: string | null;
+  assigned_admin_id: string | null;
+  project_value_estimate: number | null;
+} | null = null;
 const statusEvents: {
   revision: number;
   from_status: string;
@@ -207,6 +217,39 @@ const stub = createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === trackingRpc) {
+    if (
+      req.method !== 'POST' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      !trackingFixture
+    )
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const q = JSON.parse(body);
+      if (q.p_actor_id !== id || q.p_project_id !== id)
+        return json({ kind: 'forbidden' });
+      if (q.p_expected_revision !== trackingFixture!.tracking_revision)
+        return json({ kind: 'stale' });
+      if (q.p_assigned_admin_id !== null && q.p_assigned_admin_id !== id)
+        return json({ kind: 'invalid_assignee' });
+      trackingFixture = {
+        tracking_revision: trackingFixture!.tracking_revision + 1,
+        admin_notes: q.p_admin_notes,
+        lead_score: q.p_lead_score,
+        next_action: q.p_next_action,
+        follow_up_date: q.p_follow_up_date,
+        assigned_admin_id: q.p_assigned_admin_id,
+        project_value_estimate:
+          q.p_project_value_estimate === null
+            ? null
+            : Number(q.p_project_value_estimate),
+      };
+      return json({ kind: 'ok', revision: trackingFixture.tracking_revision });
+    });
+    return;
+  }
   if (url.pathname === '/rest/v1/rpc/change_project_status') {
     statusCalls += 1;
     if (
@@ -298,6 +341,13 @@ const stub = createServer((req, res) => {
     if (url.searchParams.get('lead_id') === 'eq.' + fixtureLead.id)
       return json(linked ? [{ id, lead_id: fixtureLead.id }] : []);
     const filter = url.searchParams.get('id');
+    if (url.searchParams.get('select')?.includes('tracking_revision')) {
+      return json(
+        filter === 'eq.' + id && trackingFixture
+          ? [{ id, ...trackingFixture }]
+          : []
+      );
+    }
     if (filter === 'eq.' + id || filter === 'eq.' + historyErrorId) {
       return json([
         {
@@ -313,6 +363,7 @@ const stub = createServer((req, res) => {
           follow_up_date: null,
           assigned_admin_id: null,
           project_value_estimate: 0,
+          ...(trackingFixture ?? {}),
           lead: fixtureLead,
         },
       ]);
@@ -995,6 +1046,117 @@ test('verified admin saves a project status and can see the audit event', async 
   expect(statusEvents).toHaveLength(1);
   statusFixture = null;
   statusEvents.length = 0;
+});
+
+test('project tracking form saves only internal fields and rejects stale or unauthorized writes', async ({
+  page,
+  context,
+  request,
+}, testInfo) => {
+  trackingFixture = {
+    tracking_revision: 0,
+    admin_notes: null,
+    lead_score: 0,
+    next_action: null,
+    follow_up_date: null,
+    assigned_admin_id: null,
+    project_value_estimate: null,
+  };
+  const path = base + '/admin/projects/' + id;
+  const form = {
+    revision: '0',
+    adminNotes: 'internal',
+    leadScore: '42',
+    nextAction: 'Call later',
+    followUpDate: '2027-01-03',
+    assignedAdminId: id,
+    projectValueEstimate: '1200.15',
+  };
+  const before = calls.length;
+  try {
+    for (const headers of [
+      { Cookie: cookie('member'), Origin: base },
+      { Cookie: cookie('admin'), Origin: 'https://other.example.test' },
+    ]) {
+      expect(
+        (
+          await request.post(path + '/tracking', {
+            headers,
+            form,
+            maxRedirects: 0,
+          })
+        ).status()
+      ).toBe(403);
+    }
+    expect(calls.slice(before)).not.toContain(trackingRpc);
+    const invalid = await request.post(path + '/tracking', {
+      headers: { Cookie: cookie('admin'), Origin: base },
+      form: { ...form, status: 'completed' },
+      maxRedirects: 0,
+    });
+    expect(invalid.status()).toBe(303);
+    expect(invalid.headers().location).toContain('trackingChange=invalid');
+    expect(calls.slice(before)).not.toContain(trackingRpc);
+    await context.addCookies([
+      { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+    ]);
+    if (testInfo.project.name.includes('mobile'))
+      await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const editor = page.getByRole('region', { name: 'Edit project tracking' });
+    await expect(editor).toBeVisible();
+    await editor.getByLabel('Internal notes').fill(form.adminNotes);
+    await editor.getByLabel('Lead score (0–100)').fill(form.leadScore);
+    await editor.getByLabel('Next action').fill(form.nextAction);
+    await editor.getByLabel('Follow-up date').fill(form.followUpDate);
+    await editor.getByLabel('Assigned admin ID').fill(form.assignedAdminId);
+    await editor
+      .getByLabel('Estimated value (EUR)')
+      .fill(form.projectValueEstimate);
+    await editor.getByRole('button', { name: 'Save tracking' }).click();
+    await expect(editor.getByRole('status')).toHaveText(
+      'Project tracking saved.'
+    );
+    await expect(editor.getByLabel('Next action')).toHaveValue(form.nextAction);
+    expect(trackingFixture).toEqual({
+      tracking_revision: 1,
+      admin_notes: 'internal',
+      lead_score: 42,
+      next_action: 'Call later',
+      follow_up_date: '2027-01-03',
+      assigned_admin_id: id,
+      project_value_estimate: 1200.15,
+    });
+    const stale = await request.post(path + '/tracking', {
+      headers: { Cookie: cookie('admin'), Origin: base },
+      form: { ...form, adminNotes: 'overwritten' },
+      maxRedirects: 0,
+    });
+    expect(stale.headers().location).toContain('trackingChange=stale');
+    expect(trackingFixture.admin_notes).toBe('internal');
+    expect(calls.slice(before)).not.toContain(
+      '/rest/v1/rpc/change_project_status'
+    );
+    expect(calls.slice(before)).not.toContain(customerClaimRpc);
+  } finally {
+    trackingFixture = null;
+  }
+});
+
+test('project tracking remains read-only when the migration is unavailable', async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  await page.goto(base + '/admin/projects/' + id);
+  await expect(
+    page.getByRole('heading', { name: 'Project tracking', exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save tracking' })).toHaveCount(
+    0
+  );
 });
 
 test('only same-origin admins can save an unsent draft; matching replays reuse the ID', async ({

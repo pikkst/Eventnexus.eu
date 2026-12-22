@@ -134,6 +134,8 @@ This file stores stable context and decisions for future agents.
 
 ## Open Decisions
 
+- ADM-005 project tracking updates use their own optimistic revision and an admin-only RPC, separate from lifecycle status. Internal tracking fields are not sent to clients; assignment must refer to an existing administrator; no email is sent.
+
 - `project_leads` schema and RLS policies are defined in `supabase/migrations/202508120003_create_project_leads.sql`; direct anon and authenticated INSERT policies have been removed to block bypass of server-side validation; all writes go through `/api/submit-lead` with Turnstile verification, rate limiting, request size guard, field allowlists, honeypot, minimum completion time, duplicate suppression, and structured server-side logging; SELECT/UPDATE/DELETE remain deny-all for anon and authenticated roles; database tests in `supabase/tests/test_08_anon_cannot_read_leads.sql` through `test_12_auth_cannot_delete_leads.sql` cover all roles and operations
 - Admin auth tables and Supabase Auth configuration are implemented in the repository; live Supabase email/password and magic-link Auth settings, public sign-up policy, and at least one real admin user linked to a `profiles` row with `role = 'admin'` still require external verification.
 - Admin operations foundation planning is complete and documented in `admin-operations.md`; ready for implementation.

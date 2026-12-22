@@ -1,4 +1,6 @@
 ---
+import ProjectTrackingForm from '../../../components/ProjectTrackingForm.astro';
+import { readProjectTracking } from '../../../lib/admin/project-tracking';
 import { previewCustomerDraftRecipient } from '../../../lib/admin/project-customer-drafts';
 import ProjectCustomerSend from '../../../components/ProjectCustomerSend.astro';
 import ProjectMessageComposer from '../../../components/ProjectMessageComposer.astro';
@@ -34,7 +36,10 @@ const project = result.kind === 'ok' ? result.project : null;
 const statusPanel = project
   ? await readProjectStatusPanel(admin, project.id)
   : null;
-if (statusPanel || project?.lead?.email?.trim())
+const trackingPanel = project
+  ? await readProjectTracking(admin, project.id)
+  : null;
+if (trackingPanel || statusPanel || project?.lead?.email?.trim())
   Astro.response.headers.set('Referrer-Policy', 'same-origin');
 const statusOptions = statusPanel
   ? projectStatusOptions(statusPanel.status)
@@ -175,6 +180,14 @@ if (lead) {
                 </dl>
               </section>
             ))}
+            {trackingPanel && admin?.user?.id && (
+              <ProjectTrackingForm
+                projectId={project.id}
+                adminId={admin.user.id}
+                tracking={trackingPanel}
+                notice={Astro.url.searchParams.get('trackingChange')}
+              />
+            )}
             {statusPanel && (
               <section class="rounded border border-slate-200 bg-white p-5">
                 <h2 class="text-lg font-semibold">Project status</h2>
