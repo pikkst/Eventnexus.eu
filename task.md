@@ -434,6 +434,8 @@ Implement the project detail page showing lead data, internal notes, status trac
 
 **In progress (21 Dec 2026):** PR #75 merged to main at `ab9af58`. The next slice adds lifecycle writes. The local transition policy pins the documented graph, explicit terminal confirmation, explicit archive override, and a required note when returning delivery to work. The local status slice now includes the forward migration, an admin-verified atomic status-and-audit write with revision checks, and a protected form and history on the project detail page. Isolated PostgreSQL 17 applied the repository migrations and passed role, stale request, audit, and forced-rollback tests. All 30 local desktop/Pixel 5 and transition policy tests passed with a synthetic upstream. General project-field editing, production migration and production verification remain open. No notification is sent.
 
+**23 Dec 2026 – next ADM-005 slice:** Separate versioned admin-only project tracking form for notes, score (0–100), next action, follow-up, assigned administrator and EUR estimate. No lifecycle or email side effects. Keep editing hidden until the migration is applied and verified; existing read-only detail remains usable. Production read-only checkpoint after #98: authenticated dashboard, test project and original inquiry opened successfully; disabled inbound view reported unavailable. Main CI 51171777973 passed. Focused local verification: 10/10 desktop and mobile Playwright cases (including 390px form, same-origin admin-only writes, stale rejection, optional-field clearing and read-only fallback); Astro check, repository lint and formatting passed. The new SQL fixture is included in clean-database CI; production migration and live tracking write remain separately gated.
+
 - [ ] Task ID: ADM-005
 
 ---
@@ -594,7 +596,9 @@ Add automated smoke tests covering admin login protection, invalid status transi
 **RT:**
 **Ready for review (21 Dec 2026):** The existing admin access suite covers anonymous redirects and non-admin 403 responses. ADM-008 adds coverage for disallowed status transitions, unknown states and invalid revisions: HTTP 400, no write RPC and no change to project or audit history. The allowed-flow test now checks the actual synthetic write and audit record and that a stale retry adds no second event. All 18 targeted Playwright cases passed with synthetic credentials; lint and the Astro check passed. No production migration or live data change is included.
 
-- [ ] Task ID: ADM-008
+**Acceptance (23 Dec 2026):** #89 main CI 50913403042 and #98 main CI 51171777973 passed production-like desktop/mobile synthetic route, status and audit tests. This task specifies automated tests, not production writes. No real secrets used.
+
+- [x] Task ID: ADM-008
 
 ---
 
@@ -639,9 +643,9 @@ Add automated smoke tests covering admin login protection, invalid status transi
 
 ### ADM-009: Admin dashboard and navigation
 
-- [ ] Build and verify a dashboard with recent inquiries and recently updated projects.
+- [x] Build and verify a dashboard with recent inquiries and recently updated projects.
 - Keep Project Management first in the navigation and Inquiries second. Keep the existing detail routes, filters, and role checks. Dashboard reads are bounded and do not send mail or write data.
-- Local verification: 16 focused Playwright checks passed, including desktop and 390 px navigation, keyboard entry to the filtered board, partial data failure, and admin access gates. Lint and Astro check passed. Production acceptance is open.
+- Local verification: 16 focused Playwright checks passed, including desktop and 390 px navigation, keyboard entry to the filtered board, partial data failure, and admin access gates. Lint and Astro check passed. Production acceptance: 23 Dec 2026 authenticated live dashboard shows recent inquiries and projects; the existing test project and its original inquiry open via the dashboard; no new records or mail. Main CI 51171777973 passed.
 
 ## Immediate Next Steps
 
