@@ -150,6 +150,30 @@ The protected production project detail opened and the preview worked. No
 settings or provider traffic were changed. Do not replay any of these six
 aliased migrations; check metadata and migration identities before future releases.
 
+#### ADM-005 tracking production checkpoint - 23 Dec 2026
+
+The owner separately authorized the single tracking migration and one temporary
+change to the existing internal test project followed by restoring its original
+value. Exact reviewed main `e2c087ee27cef7b13d90a8ff04a562ec1cad2e7a`, CI
+51189464429 (quality, clean migrations/RLS, E2E all success).
+
+| Repository version | Production ledger version | Migration               | Blob                                     |
+| ------------------ | ------------------------- | ----------------------- | ---------------------------------------- |
+| 20261222220500     | 20261222230004            | adm005_project_tracking | 84678edb1d71b6c4080f9c0d49f00de8ffdc1a21 |
+
+Preflight confirmed the tracking revision and RPC were absent; the existing
+projects table had RLS, no anon/authenticated access, and server-role access.
+Applied only this SQL once and confirmed the alias in the production ledger.
+The RPC allows service-role execution only. The existing authenticated test
+project showed the six input fields; the approved temporary next-action text
+was saved and subsequently cleared through the real admin form. Postflight:
+tracking revision 0 -> 2, next action restored to null, all other tracking
+values unchanged, status new/revision 0, two saved messages and zero status
+audit events before and after. No customer data changes or email/receipt flag
+changes. The test project updated_at and tracking revision reflect the two
+legitimate edits. Do **not** replay this alias or use blanket db push against
+historical aliases.
+
 ### Baseline Reconciliation for Existing Environments
 
 These baseline migrations represent schemas that previously existed as manual SQL scripts. On an environment where those scripts have already been applied, `supabase db push` will consider the baseline migrations pending and attempt to replay them. Unguarded objects such as `CREATE POLICY` can then fail because they already exist.

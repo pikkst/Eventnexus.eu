@@ -436,7 +436,9 @@ Implement the project detail page showing lead data, internal notes, status trac
 
 **23 Dec 2026 – next ADM-005 slice:** Separate versioned admin-only project tracking form for notes, score (0–100), next action, follow-up, assigned administrator and EUR estimate. No lifecycle or email side effects. Keep editing hidden until the migration is applied and verified; existing read-only detail remains usable. Production read-only checkpoint after #98: authenticated dashboard, test project and original inquiry opened successfully; disabled inbound view reported unavailable. Main CI 51171777973 passed. Focused local verification: 10/10 desktop and mobile Playwright cases (including 390px form, same-origin admin-only writes, stale rejection, optional-field clearing and read-only fallback); Astro check, repository lint and formatting passed. The new SQL fixture is included in clean-database CI; production migration and live tracking write remain separately gated.
 
-- [ ] Task ID: ADM-005
+**Production acceptance (23 Dec 2026):** #99 main CI 51189464429 all success. Owner-authorized migration `adm005_project_tracking` applied once; repository version 20261222220500 -> production ledger 20261222230004, exact blob 84678edb1d71b6c4080f9c0d49f00de8ffdc1a21. Actual signed admin test project form saved a temporary next action and restored the original null. Postflight revision 0 -> 2; other tracking fields, lifecycle status/revision, two messages and zero status events unchanged. Existing lifecycle transition and audit contract covered by green canonical CI and migrated production schema; no extra production status mutation. No mail sent. ADM-005 complete for internal v1.
+
+- [x] Task ID: ADM-005
 
 ---
 
@@ -560,7 +562,9 @@ Create the `projects` and `project_messages` tables and apply RLS policies so th
 
 **Production schema evidence (20 Dec 2026):** The four versioned project migrations were applied together. Both empty project tables have RLS enabled, public application roles have no data privileges, and the server role retains access. The existing intake record remained unchanged. ADM-007 stays open until the admin application routes are verified in production.
 
-- [ ] Task ID: ADM-007
+**Acceptance (23 Dec 2026):** Versioned project and message tables, server-only role/RLS checks and prior production draft save already verified. Production project table RLS and anon/authenticated denial reconfirmed before ADM-005 tracking migration; the existing admin-only project/detail/message history read and one scoped tracking edit plus restore succeeded. New tracking RPC has service-role-only execute. CI 51189464429 all success. No changes to customer records or communication history.
+
+- [x] Task ID: ADM-007
 
 > PR #65 is scoped to the project and project-message schema, database role grants,
 > and clean-database verification. The API routes, project board, status transitions,
