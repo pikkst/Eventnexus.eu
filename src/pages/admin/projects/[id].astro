@@ -1,4 +1,5 @@
 ---
+import { previewCustomerDraftRecipient } from '../../../lib/admin/project-customer-drafts';
 import ProjectMessageComposer from '../../../components/ProjectMessageComposer.astro';
 import ProjectMailTestButton from '../../../components/ProjectMailTestButton.astro';
 import { readProjectMailTestGate } from '../../../lib/admin/project-mail-test-gate';
@@ -273,7 +274,13 @@ if (lead) {
               </section>
             )}
             {lead?.email?.trim() && (
-              <ProjectMessageComposer projectId={project.id} />
+              <ProjectMessageComposer
+                projectId={project.id}
+                recipient={previewCustomerDraftRecipient(
+                  process.env,
+                  lead?.email
+                )}
+              />
             )}
             <section
               id="communication-history"

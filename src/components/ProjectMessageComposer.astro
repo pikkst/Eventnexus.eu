@@ -1,10 +1,16 @@
 ---
 import { projectMessageTemplates } from '../lib/admin/project-message-templates';
-const { projectId } = Astro.props as { projectId: string };
+const { projectId, recipient } = Astro.props as {
+  projectId: string;
+  recipient?: string | null;
+};
 ---
 
 <project-message-composer
   data-endpoint={`/admin/projects/${projectId}/messages`}
+  data-customer-endpoint={recipient
+    ? `/admin/projects/${projectId}/customer-drafts`
+    : undefined}
   class="block rounded border border-slate-200 bg-white p-5"
   aria-labelledby="message-draft-heading"
   role="region"
@@ -16,6 +22,14 @@ const { projectId } = Astro.props as { projectId: string };
     Preview your message before saving. Saving does not send an email.
   </p>
   <div class="mt-4 grid max-w-xl gap-3">
+    {
+      recipient && (
+        <label class="flex items-start gap-2 text-sm">
+          <input type="checkbox" class="mt-1" data-customer disabled /> Prepare
+          for customer delivery
+        </label>
+      )
+    }
     <label class="grid gap-1">
       Message template
       <select class="rounded border px-3 py-2" data-template>
@@ -64,6 +78,13 @@ const { projectId } = Astro.props as { projectId: string };
       role="status"
       hidden
     >
+      {
+        recipient && (
+          <p class="mb-2 break-words" data-preview-recipient hidden>
+            Current inquiry email: {recipient}
+          </p>
+        )
+      }
       <p class="break-words font-semibold" data-preview-subject></p>
       <p class="mt-2 whitespace-pre-wrap break-words" data-preview-body></p>
     </div>
@@ -113,22 +134,37 @@ const { projectId } = Astro.props as { projectId: string };
         return;
 
       const endpoint = this.dataset.endpoint;
+      const customerEndpoint = this.dataset.customerEndpoint;
+      const customer = this.querySelector<HTMLInputElement>('[data-customer]');
+      const previewRecipient = this.querySelector<HTMLElement>(
+        '[data-preview-recipient]'
+      );
       if (!endpoint || !save || !notice || !historyLink) return;
       let kind = 'custom';
       let reviewed = false;
       let attempt: URLSearchParams | null = null;
       let busy = false;
+      const customerMode = () => Boolean(customer?.checked && customerEndpoint);
+      if (customer) {
+        customer.disabled = false;
+        customer.onchange = () => refresh();
+      }
 
       const refresh = () => {
         reviewed = false;
         preview.disabled = !(subject.value.trim() && body.value.trim());
         save.disabled = true;
         output.hidden = true;
+        if (previewRecipient) previewRecipient.hidden = true;
+        save.textContent = customerMode()
+          ? 'Save customer draft'
+          : 'Save draft';
         previewSubject.textContent = '';
         previewBody.textContent = '';
       };
       const lock = (locked: boolean) => {
         template.disabled = subject.disabled = body.disabled = locked;
+        if (customer) customer.disabled = locked;
         apply.disabled = locked || !template.value;
         preview.disabled =
           locked || !(subject.value.trim() && body.value.trim());
@@ -158,6 +194,7 @@ const { projectId } = Astro.props as { projectId: string };
         previewSubject.textContent = subject.value;
         previewBody.textContent = body.value;
         output.hidden = false;
+        if (previewRecipient) previewRecipient.hidden = !customerMode();
         reviewed = true;
         save.disabled = false;
       };
@@ -180,20 +217,27 @@ const { projectId } = Astro.props as { projectId: string };
         save.disabled = true;
         announce('Saving draft…');
         try {
-          const response = await fetch(endpoint, {
-            method: 'POST',
-            body: attempt,
-            mode: 'same-origin',
-            redirect: 'error',
-            signal: AbortSignal.timeout(12000),
-          });
+          const response = await fetch(
+            customerMode() ? customerEndpoint! : endpoint,
+            {
+              method: 'POST',
+              body: attempt,
+              mode: 'same-origin',
+              redirect: 'error',
+              signal: AbortSignal.timeout(12000),
+            }
+          );
           const receipt = await response.json();
           if (
             response.ok &&
             receipt?.kind === 'saved' &&
             receipt.id === attempt.get('id')
           ) {
-            announce('Draft saved. No email was sent.');
+            announce(
+              customerMode()
+                ? 'Customer draft saved. No email was sent.'
+                : 'Draft saved. No email was sent.'
+            );
             historyLink.hidden = false;
             return;
           }
@@ -210,7 +254,6 @@ const { projectId } = Astro.props as { projectId: string };
             attempt = null;
             lock(false);
             refresh();
-            save.textContent = 'Save draft';
             announce(
               'The draft was not saved. Check project access and content before trying again.'
             );

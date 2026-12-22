@@ -129,3 +129,8 @@ jobs:
         env:
           EVENTNEXUS_TEST_RECEIPTS_UI: '0'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'disabled receipt projection'
+
+      - name: Verify the opt-in customer draft path
+        env:
+          EVENTNEXUS_TEST_CUSTOMER_DRAFTS: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'customer draft is opt-in'
