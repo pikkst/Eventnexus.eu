@@ -3,6 +3,7 @@ import { Webhook } from 'standardwebhooks';
 import {
   projectDeliveryReceipt,
   projectMailReceiptsEnabled,
+  receiptSenderMailbox,
 } from '../../../lib/webhooks/project-delivery-receipt';
 import { extractWebhookEvent } from '../../../lib/webhooks/resend';
 import { getSupabaseServerClient } from '../../../lib/supabase/server';
@@ -47,6 +48,41 @@ function createIdempotencyStore(): IdempotencyStore {
   return cachedStore;
 }
 
+// Limit the actual UTF-8 bytes read, including requests without Content-Length.
+const MAX_WEBHOOK_BYTES = 64 * 1024;
+export async function readWebhookBody(
+  request: Request
+): Promise<string | Response> {
+  const oversized = () =>
+    Response.json({ error: 'Webhook body too large' }, { status: 413 });
+  const declared = request.headers.get('content-length');
+  if (declared !== null && Number(declared) > MAX_WEBHOOK_BYTES)
+    return oversized();
+  const reader = request.body?.getReader();
+  if (!reader) return '';
+  // Preserve BOMs in the signed bytes; reject invalid UTF-8 rather than mutating it.
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  let raw = '';
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return raw + decoder.decode();
+      size += value.byteLength;
+      if (size > MAX_WEBHOOK_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        return oversized();
+      }
+      raw += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    void reader.cancel().catch(() => undefined);
+    return Response.json({ error: 'Invalid webhook body' }, { status: 400 });
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 export const POST: APIRoute = async ({ request }) => {
   const secret = process.env.RESEND_WEBHOOK_SECRET;
   if (!secret) {
@@ -59,7 +95,6 @@ export const POST: APIRoute = async ({ request }) => {
     });
   }
 
-  const rawBody = await request.text();
   const headers = Object.fromEntries(request.headers.entries());
 
   const webhookId = headers['webhook-id'] || headers['svix-id'];
@@ -98,35 +133,38 @@ export const POST: APIRoute = async ({ request }) => {
     });
   }
 
-  const webhook = new Webhook(secret);
-
+  const rawBody = await readWebhookBody(request);
+  if (rawBody instanceof Response) return rawBody;
+  let webhook: Webhook;
+  try {
+    webhook = new Webhook(secret);
+  } catch {
+    return Response.json({ error: 'Not configured' }, { status: 500 });
+  }
   let payload: unknown;
   try {
-    payload = JSON.parse(rawBody);
-  } catch {
-    return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
-      status: 400,
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
-  try {
-    webhook.verify(rawBody, {
+    // The pinned verifier checks the raw signature before parsing JSON.
+    payload = webhook.verify(rawBody, {
       'webhook-id': webhookId,
       'webhook-timestamp': webhookTimestamp,
       'webhook-signature': webhookSignature,
     });
-  } catch {
-    return new Response(JSON.stringify({ error: 'Invalid signature' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' },
-    });
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 });
+    return Response.json({ error: 'Invalid signature' }, { status: 401 });
   }
 
-  const receipt = projectMailReceiptsEnabled()
-    ? projectDeliveryReceipt(payload)
-    : null;
-  if (receipt) {
+  if (projectMailReceiptsEnabled()) {
+    const sender = process.env.RESEND_FROM_EMAIL;
+    if (!sender || !receiptSenderMailbox(sender))
+      return Response.json(
+        { error: 'Receipt sender not configured' },
+        { status: 500 }
+      );
+    const receipt = projectDeliveryReceipt(payload, sender);
+    // Shared-account events must never reach the legacy persistence/logging path.
+    if (!receipt) return Response.json({ ok: true });
     // The receipt RPC claims the event and writes the outcome atomically.
     // Do not fall back to the legacy claim on an unavailable receipt store.
     try {
