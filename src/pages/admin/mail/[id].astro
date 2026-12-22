@@ -1,0 +1,76 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import type { AdminSession } from '../../../lib/auth/session';
+import {
+  readInboundReview,
+  readInboundText,
+} from '../../../lib/admin/inbound-mail-review';
+export const prerender = false;
+const { admin } = Astro.locals as { admin?: AdminSession };
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+if (admin?.role !== 'admin' || !admin.user?.id)
+  return Astro.redirect('/admin/login', 302);
+const inbox = await readInboundReview(admin, Astro.params.id ?? '');
+const message = inbox.kind === 'ok' ? inbox.messages[0] : null;
+if (!message) Astro.response.status = inbox.kind === 'not_found' ? 404 : 503;
+const body = message
+  ? await readInboundText(
+      admin,
+      message,
+      process.env.RESEND_INBOUND_READ_API_KEY
+    )
+  : null;
+---
+
+<BaseLayout
+  title="Kiri | EventNexus"
+  description="Admini kirja vaade"
+  locale="et"
+>
+  <section class="mx-auto max-w-5xl px-5 py-8 sm:px-8">
+    <a class="font-semibold text-primary underline" href="/admin/mail"
+      >Tagasi saabunud kirjade juurde</a
+    >
+    {
+      message ? (
+        <>
+          <h1 class="mt-5 break-words text-2xl font-semibold text-slate-900">
+            {message.subject || 'Pealkirjata kiri'}
+          </h1>
+          <p class="mt-2 break-words text-slate-700">
+            Saatja (kontrollimata): {message.sender}
+          </p>
+          <p class="mt-2 text-sm text-slate-600">
+            HTML-i, manuseid ega väliseid ressursse ei kuvata. Kirja sisu on
+            usaldamata.
+          </p>
+          {body?.kind === 'ok' ? (
+            <>
+              <div class="mt-6 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-white p-4">
+                {body.text}
+              </div>
+              {body.truncated && (
+                <p role="status" class="mt-4">
+                  Kiri on liiga pikk; kuvatakse algus.
+                </p>
+              )}
+            </>
+          ) : (
+            <p role="status" class="mt-6 rounded-md bg-amber-50 p-4">
+              {body?.kind === 'no_text'
+                ? 'Kirjal puudub lihttekst. HTML-i ei kuvata.'
+                : body?.kind === 'too_large'
+                  ? 'Kiri on liiga suur, et seda siin turvaliselt kuvada.'
+                  : 'Kirja sisu pole praegu saadaval. Kontrolli Resendi vastuvõtuvaadet.'}
+            </p>
+          )}
+        </>
+      ) : (
+        <p role="status" class="mt-6">
+          Kiri pole saadaval.
+        </p>
+      )
+    }
+  </section>
+</BaseLayout>

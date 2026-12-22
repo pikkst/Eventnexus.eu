@@ -77,6 +77,13 @@ const receiptsEnabled = process.env.EVENTNEXUS_TEST_RECEIPTS_UI !== '0';
 const receiptProvider = '56761188-7520-42d8-8898-ff6fc54ce618';
 const receiptSecret =
   'whsec_' + Buffer.from('local-receipt-fixture-key').toString('base64');
+const inboundSecret =
+  'whsec_' + Buffer.from('local-inbound-fixture-key').toString('base64');
+const inboundMailbox = 'admin@example.test';
+const inboundProvider = '00000000-0000-4000-8000-000000000022';
+const inboundRpc = '/rest/v1/rpc/record_inbound_mail_review';
+const inboundPath = '/rest/v1/inbound_mail_review';
+const inboundRows = new Map<string, Record<string, unknown>>();
 const receiptEvents = new Set<string>();
 let receiptFixture: string | null = null;
 let receiptRpcUnavailable = false;
@@ -330,6 +337,47 @@ const stub = createServer((req, res) => {
       req.method === 'POST' ? 201 : 403
     );
   }
+  if (url.pathname === inboundRpc) {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      if (
+        Object.keys(row).sort().join(',') !==
+          'p_provider_id,p_received_at,p_recipient,p_sender,p_subject' ||
+        row.p_recipient !== inboundMailbox
+      )
+        return json({}, 400);
+      if (inboundRows.has(row.p_provider_id)) return json('duplicate');
+      inboundRows.set(row.p_provider_id, {
+        provider_id: row.p_provider_id,
+        sender: row.p_sender,
+        recipient: row.p_recipient,
+        subject: row.p_subject,
+        received_at: row.p_received_at,
+      });
+      return json('recorded');
+    });
+    return;
+  }
+  if (url.pathname === inboundPath) {
+    if (
+      req.method !== 'GET' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      url.searchParams.get('recipient') !== 'eq.' + inboundMailbox ||
+      url.searchParams.get('select') !==
+        'provider_id,sender,recipient,subject,received_at'
+    )
+      return json({}, 403);
+    const filter = url.searchParams.get('provider_id');
+    return json(
+      [...inboundRows.values()].filter(
+        (row) => !filter || filter === 'eq.' + row.provider_id
+      )
+    );
+  }
   if (url.pathname === receiptRpc) {
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
       return json({}, 403);
@@ -477,6 +525,10 @@ test.beforeAll(async () => {
       customerDraftsConfigured || customerSendConfigured ? 'true' : 'false',
     RESEND_API_KEY: 'synthetic-only-key',
     RESEND_WEBHOOK_SECRET: receiptSecret,
+    EVENTNEXUS_INBOUND_MAIL_ENABLED: 'true',
+    EVENTNEXUS_INBOUND_MAIL_RECIPIENT: inboundMailbox,
+    RESEND_INBOUND_WEBHOOK_SECRET: inboundSecret,
+    RESEND_INBOUND_READ_API_KEY: '',
     WEBHOOK_TEST_MODE: 'false',
     EVENTNEXUS_PROJECT_MAIL_RECEIPTS_ENABLED: receiptsEnabled
       ? 'true'
@@ -1465,6 +1517,7 @@ test('dashboard navigation shows recent work and preserves the filtered board', 
     await expect(nav.getByRole('link')).toHaveText([
       'Projektide haldus',
       'Päringud',
+      'Kirjad',
     ]);
     await expect(
       page
@@ -1709,4 +1762,115 @@ test('confirmed customer send is gated and does not claim without exact confirma
   expect(calls.slice(from).filter((c) => c === customerClaimRpc)).toHaveLength(
     2
   );
+});
+
+test('signed inbound review route records metadata once and shows it only to admin', async ({
+  context,
+  page,
+}) => {
+  test.setTimeout(90_000);
+  inboundRows.clear();
+  const data = {
+    email_id: inboundProvider,
+    from: 'sender@example.test',
+    to: [inboundMailbox],
+    cc: [],
+    bcc: [],
+    subject: '<img src=x onerror=alert(1)>',
+    attachments: [{ filename: 'private' }],
+  };
+  const make = (overrides = {}, type = 'email.received') =>
+    JSON.stringify({
+      type,
+      created_at: '2026-12-22T18:00:00Z',
+      data: { ...data, ...overrides },
+    });
+  const sign = new Webhook(inboundSecret);
+  const post = (body: string, good = true, eventId = 'inbound-local') => {
+    const at = new Date();
+    return context.request.post(base + '/api/inbound/resend', {
+      data: Buffer.from(body),
+      headers: {
+        'content-type': 'application/json',
+        'svix-id': eventId,
+        'svix-timestamp': String(Math.floor(at.getTime() / 1000)),
+        'svix-signature': good ? sign.sign(eventId, at, body) : 'invalid',
+      },
+    });
+  };
+  const before = calls.length;
+  try {
+    expect((await post(make(), false)).status()).toBe(401);
+    expect((await post('{"broken":')).status()).toBe(400);
+    expect(
+      (await post(JSON.stringify({ oversized: 'x'.repeat(65536) }))).status()
+    ).toBe(413);
+    for (const body of [
+      make({ to: ['other@example.test'] }),
+      make({ to: [inboundMailbox, 'other@example.test'] }),
+      make({ cc: ['other@example.test'] }),
+      make({ received_for: ['other@example.test'] }),
+      make({ email_id: 'bad' }),
+      make({}, 'email.delivered'),
+    ]) {
+      const res = await post(body);
+      expect(res.status()).toBe(200);
+      expect(await res.json()).toEqual({ kind: 'ignored' });
+    }
+    expect(calls.slice(before)).toEqual([]);
+    const concurrent = await Promise.all([
+      post(make(), true, 'first-event'),
+      post(make(), true, 'concurrent-event'),
+    ]);
+    const kinds = await Promise.all(
+      concurrent.map(async (response) => {
+        expect(response.status()).toBe(200);
+        expect(response.headers()['content-type']).toContain(
+          'application/json'
+        );
+        return (await response.json()).kind;
+      })
+    );
+    expect(kinds.sort()).toEqual(['duplicate', 'recorded']);
+    const duplicate = await post(
+      make({ subject: 'changed' }),
+      true,
+      'fresh-event-id'
+    );
+    expect(await duplicate.json()).toEqual({ kind: 'duplicate' });
+    expect(inboundRows.size).toBe(1);
+    expect(inboundRows.get(inboundProvider)?.subject).toBe(data.subject);
+    const beforeGuest = calls.length;
+    expect(
+      (
+        await context.request.get(base + '/admin/mail', { maxRedirects: 0 })
+      ).status()
+    ).toBe(302);
+    expect(
+      (
+        await context.request.get(base + '/admin/mail/' + inboundProvider, {
+          headers: { Cookie: cookie('member') },
+        })
+      ).status()
+    ).toBe(403);
+    expect(calls.slice(beforeGuest)).not.toContain(inboundPath);
+    await context.addCookies([
+      { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+    ]);
+    if (test.info().project.name.includes('mobile'))
+      await page.setViewportSize({ width: 390, height: 844 });
+    const response = await page.goto(base + '/admin/mail');
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    await expect(page.getByRole('link', { name: data.subject })).toBeVisible();
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    await page.getByRole('link', { name: data.subject }).click();
+    await expect(
+      page.getByText('Kirja sisu pole praegu saadaval.', { exact: false })
+    ).toBeVisible();
+    await expect(page.locator('img[src="x"]')).toHaveCount(0);
+    expect(await page.content()).not.toContain('private');
+  } finally {
+    inboundRows.clear();
+  }
 });

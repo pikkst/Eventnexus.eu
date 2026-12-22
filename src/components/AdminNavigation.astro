@@ -1,8 +1,10 @@
 ---
+import { inboundEnabled } from '../lib/webhooks/inbound-email';
 const pathname = Astro.url.pathname.replace(/\/$/, '');
 const items = [
   { href: '/admin/projects', label: 'Projektide haldus' },
   { href: '/admin/leads', label: 'Päringud' },
+  ...(inboundEnabled() ? [{ href: '/admin/mail', label: 'Kirjad' }] : []),
 ];
 ---
 

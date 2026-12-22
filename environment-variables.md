@@ -136,6 +136,22 @@ Server-only, off unless set to `true`. This enables recording supported signed R
 
 Apply the reviewed `adm006_project_message_delivery_receipts` migration first. Configure the Resend endpoint for `email.delivered`, `email.bounced`, `email.failed`, `email.suppressed`, and `email.complained` with its existing signing-verification setup. After deployment, separately authorize activation and verify the receipt path. Turning the flag off restores acceptance-only status and generic webhook handling without deleting recorded receipts. The switch does not backfill previously handled events.
 
+### `EVENTNEXUS_INBOUND_MAIL_ENABLED`
+
+Server-only, off unless set to `true`. Enable only after the additive inbound review migration, green main build and an explicitly authorized production configuration. The provider endpoint `/api/inbound/resend` returns JSON 503 until configured; disable the provider endpoint before turning the flag off. Inbound review cannot send email.
+
+### `EVENTNEXUS_INBOUND_MAIL_RECIPIENT`
+
+One explicit bare mailbox address for the EventNexus inbound review. Other account recipients and ambiguous forwarding or multiple recipients are ignored before database access.
+
+### `RESEND_INBOUND_WEBHOOK_SECRET`
+
+Separate server-only signing secret for the existing inbound webhook; do not reuse the delivery-receipt signing secret. Subscribe only to `email.received`.
+
+### `RESEND_INBOUND_READ_API_KEY`
+
+Optional server-only credential for deliberate admin text retrieval from Resend's receiving API. Verify existing approved read access; absence or rejection leaves the preview unavailable. Do not silently use the outgoing key or expand its permissions. Metadata remains visible without this credential.
+
 ### `RESEND_FROM_EMAIL`
 
 Purpose:

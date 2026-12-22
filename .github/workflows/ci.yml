@@ -68,6 +68,7 @@ jobs:
           supabase db query --file supabase/tests/test_16_admin_project_message_delivery_lease.sql
           supabase db query --file supabase/tests/test_17_admin_project_message_delivery_receipts.sql
           supabase db query --file supabase/tests/test_18_admin_customer_send_confirmation.sql
+          supabase db query --file supabase/tests/test_19_admin_inbound_review.sql
 
   test:
     name: E2E tests

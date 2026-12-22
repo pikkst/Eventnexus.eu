@@ -262,3 +262,14 @@ test('webhook: rejects expired timestamp', async ({ page }) => {
   expect(response.status()).toBe(401);
   expect(body).toHaveProperty('error', 'Expired timestamp');
 });
+
+test('inbound webhook defaults off and cannot falsely acknowledge with HTML', async ({
+  request,
+}) => {
+  const response = await request.post('/api/inbound/resend', {
+    data: { type: 'email.received' },
+  });
+  expect(response.status()).toBe(503);
+  expect(response.headers()['content-type']).toContain('application/json');
+  expect(await response.json()).toEqual({ kind: 'unavailable' });
+});
