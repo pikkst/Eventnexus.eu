@@ -125,6 +125,31 @@ no mail provider access. Verify `profiles_rls_test.sql` and SQL admin tests
 13–18 in the disposable database. Do **not** execute these fixtures on any
 hosted or shared database.
 
+#### Production application checkpoint - 22 Dec 2026
+
+The operator explicitly authorized the four missing migrations listed above.
+All four exact Git SQL files from main `649996a8c1beb07537a0300bcc93e68512fe7a81`
+were applied individually in that order. The production API allocated new ledger
+versions; these are aliases, not pending migrations:
+
+| Repository version | Production ledger version | Migration                                | Blob                                     |
+| ------------------ | ------------------------- | ---------------------------------------- | ---------------------------------------- |
+| 20261221142912     | 20261222173820            | admin_project_status_audit               | e09a84e2938f23355a77330b8c9359d490946918 |
+| 20261221203000     | 20261222173824            | adm006_project_message_delivery_receipts | d0589a99ddc7e20a2288f6abdc13cfc87ccb0647 |
+| 20261222000620     | 20261222173828            | adm006_customer_send_confirmation        | 5dfe5a59319499adb6a157ac29205a102c5771c6 |
+| 20261222164722     | 20261222173849            | adm002_server_only_admin_profiles        | 4ae480281e714dff0268f7bf26c906a90606867a |
+
+Read-only postflight confirmed all four ledger rows, new RPCs with invoker
+semantics and no anon/authenticated execution, RLS, no browser column/table
+grants on the protected tables, the profile role trigger and removal of
+recursive profile/admin membership policies. Prior draft and lease RPC body
+hashes matched the tracked repository; the historical alias rows were preserved.
+The approved test project and prior two messages/one accepted delivery stayed
+intact, and customer eligibility, receipt and status-event counts remained zero.
+The protected production project detail opened and the preview worked. No
+settings or provider traffic were changed. Do not replay any of these six
+aliased migrations; check metadata and migration identities before future releases.
+
 ### Baseline Reconciliation for Existing Environments
 
 These baseline migrations represent schemas that previously existed as manual SQL scripts. On an environment where those scripts have already been applied, `supabase db push` will consider the baseline migrations pending and attempt to replay them. Unguarded objects such as `CREATE POLICY` can then fail because they already exist.
