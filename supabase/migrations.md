@@ -222,8 +222,11 @@ project was linked to the expected test inquiry. Postflight confirmed the alias,
 RLS, anon/authenticated SELECT and RPC EXECUTE denied, service-role INSERT allowed
 and UPDATE denied. Existing one project and three outgoing messages were retained;
 manual reply records were initially zero. Do not replay this migration. The
-separate authorized opt-in and one live record test have not yet been executed.
-No email, inbound webhook, DNS, or customer-send setting was changed.
+authorized manual-only flag and one successful production deploy a8593e1b
+were verified, followed by one real internal reply recorded through the UI.
+Postflight confirmed exactly one matching manual reply, one project and three
+unchanged outgoing records. No email, inbound webhook, DNS, or customer-send
+setting was changed.
 
 ## Rollback and Forward Fixes
 
