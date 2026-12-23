@@ -127,6 +127,33 @@ application effects need a separate design/test gate. `waitUntil()` is not a
 post-SMTP-acknowledgement queue. One SMTP transaction may retry already-processed
 recipients when a later recipient fails.
 
+## Offline fixture proof (24 Dec 2026)
+
+Run `node --test scripts/proofs/email-direct-mx-auth-local.test.mjs`.
+All 55 Node built-in test cases passed locally, plus scoped ESLint and
+Prettier. The test-local function has no exports, Worker, actual route,
+network, storage, or provider call. An unexported symbol represents trusted
+fixture provenance; this is deliberately not evidence of real direct MX.
+The proof validates declared length against a bounded, already-materialized
+Buffer and imposes header-block, line-length, field-count and unfolding caps.
+It does not prove production streamed-byte reading.
+
+The accepted parser grammar is deliberately a strict ASCII fixture subset:
+plain single dot-atom From; an exact authserv-id; semicolon-delimited
+spf/dkim/dmarc results, limited unquoted method-specific properties and a
+single DMARC result carrying the actual author domain. Legitimate folded
+lines and case-insensitive header names/domains work; unsupported comments,
+quoted properties, extension methods, display-name addresses and malformed
+or ambiguous syntax fail closed. It is not a general RFC 8601 or MIME parser
+and must not be deployed as one. A passing fixture returns only a synthetic
+domain-authenticated candidate, with mailboxVerified false and no side effects.
+
+The prior #107/#108 Miniflare envelope and durable exact-replay proofs remain
+separate. This slice does not retest or extend those durable/streaming
+behaviors. Review a suitable production parser and prove the provider's
+actual first-header shape, real sender-domain evidence, transport isolation,
+redelivery normalization and durable operational controls separately.
+
 ## Owner-gated operational sequence
 
 1. Read-only preflight: verify current authoritative DNS and provider mail
