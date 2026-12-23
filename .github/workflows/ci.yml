@@ -70,6 +70,7 @@ jobs:
           supabase db query --file supabase/tests/test_18_admin_customer_send_confirmation.sql
           supabase db query --file supabase/tests/test_19_admin_inbound_review.sql
           supabase db query --file supabase/tests/test_20_admin_project_tracking.sql
+          supabase db query --file supabase/tests/test_21_admin_manual_project_replies.sql
 
   test:
     name: E2E tests
@@ -135,3 +136,8 @@ jobs:
         env:
           EVENTNEXUS_TEST_CUSTOMER_SEND: '1'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'confirmed customer send is gated'
+
+      - name: Verify the opt-in manual incoming reply path
+        env:
+          EVENTNEXUS_TEST_MANUAL_REPLY: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'manual reply is opt-in'
