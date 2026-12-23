@@ -207,6 +207,24 @@ Migrations are verified automatically in CI:
 
 If CI fails, fix the migration locally and re-apply before pushing.
 
+#### ADM-006 manual replies production checkpoint - 23 Dec 2026
+
+The owner authorized the one exact #106 manual replies migration on green main
+`1876d3b3a8bfdc78e016fc82eede36ff6fece57b`, CI 51375692483 all three jobs
+successful. The application allocated a new ledger alias:
+
+| Repository version | Production ledger version | Migration                     | Blob                                     |
+| ------------------ | ------------------------- | ----------------------------- | ---------------------------------------- |
+| 20261223152000     | 20261223164831            | adm006_manual_project_replies | 4b5de7b43e46ad9140e853b90593b379cf8b0689 |
+
+Preflight confirmed the table and RPC were absent and the existing synthetic
+project was linked to the expected test inquiry. Postflight confirmed the alias,
+RLS, anon/authenticated SELECT and RPC EXECUTE denied, service-role INSERT allowed
+and UPDATE denied. Existing one project and three outgoing messages were retained;
+manual reply records were initially zero. Do not replay this migration. The
+separate authorized opt-in and one live record test have not yet been executed.
+No email, inbound webhook, DNS, or customer-send setting was changed.
+
 ## Rollback and Forward Fixes
 
 ### When a Migration Contains a Bug
