@@ -910,7 +910,9 @@ test('admin creates a project from its inquiry and repeated requests open the sa
   context,
   page,
   request,
-}) => {
+}, testInfo) => {
+  if (testInfo.project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
   const inquiry = base + '/admin/leads/' + fixtureLead.id;
   const endpoint = inquiry + '/project';
   const previousPosts = projectPosts;
@@ -942,10 +944,40 @@ test('admin creates a project from its inquiry and repeated requests open the sa
   expect(same.status()).toBe(303);
   expect(same.headers().location).toBe('/admin/projects/' + id);
   expect(same.headers()['cache-control']).toBe('no-store');
-  await page.goto(base + '/admin/projects');
-  await expect(
-    page.getByRole('link', { name: fixtureLead.project_title })
-  ).toBeVisible();
+  const board = await page.goto(base + '/admin/projects');
+  expect(board?.headers()['cache-control']).toBe('no-store');
+  expect(board?.headers()['x-robots-tag']).toBe('noindex');
+  const projectLink = page.getByRole('link', {
+    name: fixtureLead.project_title,
+  });
+  await expect(projectLink).toBeVisible();
+  await expect(projectLink).toHaveAttribute('href', '/admin/projects/' + id);
+  const mobile = testInfo.project.name.includes('mobile');
+  if (mobile) {
+    await expect(page.getByRole('table')).toHaveCount(0);
+    await expect(
+      page.getByRole('heading', { name: fixtureLead.project_title, level: 2 })
+    ).toBeVisible();
+  } else {
+    await expect(page.getByRole('table')).toBeVisible();
+    await expect(
+      page.getByRole('row', { name: new RegExp(fixtureLead.project_title) })
+    ).toBeVisible();
+  }
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await board?.text()).not.toContain(fixtureLead.email);
+  const beforeDeniedApi = calls.length;
+  const denied = await request.get(base + '/api/admin/projects', {
+    headers: { Cookie: cookie('member') },
+  });
+  expect(denied.status()).toBe(403);
+  expect(denied.headers()['cache-control']).toBe('no-store');
+  expect(denied.headers()['x-robots-tag']).toBe('noindex');
+  expect(calls.slice(beforeDeniedApi)).not.toContain('/rest/v1/projects');
+  await projectLink.click();
+  await expect(page).toHaveURL(base + '/admin/projects/' + id);
   const absent = await request.post(
     base + '/admin/leads/' + historyErrorId + '/project',
     {
