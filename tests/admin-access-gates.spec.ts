@@ -14,6 +14,15 @@ const customerDraftsConfigured =
   process.env.EVENTNEXUS_TEST_CUSTOMER_DRAFTS === '1';
 const customerSendConfigured =
   process.env.EVENTNEXUS_TEST_CUSTOMER_SEND === '1';
+const manualReplyConfigured = process.env.EVENTNEXUS_TEST_MANUAL_REPLY === '1';
+const manualReplyRpc = '/rest/v1/rpc/record_manual_project_reply';
+const manualReplyPath = '/rest/v1/project_manual_replies';
+const manualRecords = new Map<
+  string,
+  { body: string; row: Record<string, unknown> }
+>();
+let manualLoseResponse = false;
+let manualHistoryUnavailable = false;
 const customerSendId = 'c0d0e01f-332c-49cc-a126-9943d897e840';
 const customerClaimRpc = '/rest/v1/rpc/claim_customer_project_message_delivery';
 const customerDraftRpc = '/rest/v1/rpc/save_customer_project_message_draft';
@@ -161,6 +170,58 @@ const stub = createServer((req, res) => {
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
   }
+  if (url.pathname === manualReplyPath) {
+    if (
+      req.method !== 'GET' ||
+      req.headers.apikey !== 'synthetic-server-key' ||
+      url.searchParams.get('id') ||
+      url.searchParams.get('project_id') !== 'eq.' + id ||
+      url.searchParams.get('lead_id') !== 'eq.' + fixtureLead.id
+    )
+      return json({}, 403);
+    if (manualHistoryUnavailable) return json({}, 503);
+    return json([...manualRecords.values()].map(({ row }) => row));
+  }
+  if (url.pathname === manualReplyRpc) {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      if (row.p_actor_id !== id) return json('forbidden');
+      if (row.p_project_id !== id) return json('not_found');
+      if (
+        row.p_lead_id !== fixtureLead.id ||
+        row.p_sender !== fixtureLead.email
+      )
+        return json('stale');
+      const old = manualRecords.get(row.p_intent_id);
+      if (old) return json(old.body === body ? 'saved' : 'conflict');
+      manualRecords.set(row.p_intent_id, {
+        body,
+        row: {
+          id: row.p_intent_id,
+          project_id: id,
+          lead_id: fixtureLead.id,
+          recorded_by: id,
+          recorded_at: '2026-12-23T12:00:00Z',
+          reported_sender: row.p_sender,
+          reported_recipient: row.p_recipient,
+          received_date: row.p_received_date,
+          subject: row.p_subject,
+          body: row.p_body,
+        },
+      });
+      if (manualLoseResponse) {
+        manualLoseResponse = false;
+        return json({}, 503);
+      }
+      return json('saved');
+    });
+    return;
+  }
+
   if (url.pathname === customerClaimRpc) {
     // Never return a lease; integration tests cannot send real mail.
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
@@ -586,6 +647,9 @@ test.beforeAll(async () => {
     RESEND_API_KEY: 'synthetic-only-key',
     RESEND_WEBHOOK_SECRET: receiptSecret,
     EVENTNEXUS_INBOUND_MAIL_ENABLED: 'true',
+    EVENTNEXUS_PROJECT_MANUAL_REPLY_ENABLED: manualReplyConfigured
+      ? 'true'
+      : 'false',
     EVENTNEXUS_INBOUND_MAIL_RECIPIENT: inboundMailbox,
     RESEND_INBOUND_WEBHOOK_SECRET: inboundSecret,
     RESEND_INBOUND_READ_API_KEY: '',
@@ -2079,5 +2143,143 @@ test('signed inbound review route records metadata once and shows it only to adm
     expect(await page.content()).not.toContain('private');
   } finally {
     inboundRows.clear();
+  }
+});
+
+test('manual reply is opt-in, bound to the project and replay-safe without mail', async ({
+  context,
+  page,
+  request,
+}) => {
+  test.setTimeout(90000);
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const projectUrl = base + '/admin/projects/' + id;
+  const endpoint = projectUrl + '/manual-replies';
+  const headers = { origin: base, cookie: cookie('admin') };
+  const form = {
+    id: '39a9605c-dd1e-4bb5-b950-441adef657bc',
+    lead: fixtureLead.id,
+    sender: fixtureLead.email,
+    recipient: 'sender@example.test',
+    receivedDate: '2026-12-22',
+    subject: 'Manual synthetic reply',
+    body: 'Received plain text only <script>non-executable</script>',
+    confirmed: 'yes',
+  };
+  manualRecords.clear();
+  const from = calls.length;
+  try {
+    await page.goto(projectUrl);
+    const panel = page.locator('project-manual-reply');
+    if (!manualReplyConfigured) {
+      await expect(panel).toHaveCount(0);
+      expect((await request.post(endpoint, { headers, form })).status()).toBe(
+        404
+      );
+      expect(calls.slice(from)).not.toContain(manualReplyRpc);
+      expect(calls.slice(from)).not.toContain(manualReplyPath);
+      return;
+    }
+    await expect(panel).toBeVisible();
+    for (const [invalidHeaders, invalidForm, expected] of [
+      [{ ...headers, cookie: cookie('member') }, form, 403],
+      [{ ...headers, origin: 'https://elsewhere.example.test' }, form, 403],
+      [headers, { ...form, recipient: 'other@example.test' }, 400],
+      [headers, { ...form, confirmed: 'no' }, 400],
+      [headers, { ...form, receivedDate: '2026-02-31' }, 400],
+      [headers, { ...form, body: 'x'.repeat(8001) }, 400],
+      [headers, { ...form, actor: id }, 400],
+    ] as const) {
+      expect(
+        (
+          await request.post(endpoint, {
+            headers: invalidHeaders,
+            form: invalidForm,
+          })
+        ).status()
+      ).toBe(expected);
+    }
+    expect(calls.slice(from)).not.toContain(manualReplyRpc);
+    expect(
+      (
+        await request.post(endpoint, {
+          headers,
+          form: { ...form, sender: 'other@example.test' },
+        })
+      ).status()
+    ).toBe(409);
+    expect(manualRecords.size).toBe(0);
+    manualHistoryUnavailable = true;
+    await page.reload();
+    await expect(
+      page.getByText('Manual reply history is unavailable.')
+    ).toBeVisible();
+    await expect(
+      page.getByText('Existing message', { exact: true })
+    ).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    manualHistoryUnavailable = false;
+    await page.reload();
+    await panel.getByLabel('Date received (Tallinn)').fill(form.receivedDate);
+    await panel.getByLabel('Received subject').fill(form.subject);
+    await panel.getByLabel('Received plain text').fill(form.body);
+    await panel.getByRole('checkbox').press('Space');
+    await expect(panel.getByRole('checkbox')).toBeChecked();
+    manualLoseResponse = true;
+    await expect(
+      panel.getByRole('button', { name: 'Record reply' })
+    ).toBeEnabled();
+    await panel.getByRole('button', { name: 'Record reply' }).press('Enter');
+    await expect(panel.getByRole('status')).toContainText(
+      'outcome unconfirmed'
+    );
+    expect(manualRecords.size).toBe(1);
+    await expect(panel.getByLabel('Received plain text')).toBeDisabled();
+    await panel
+      .getByRole('button', { name: 'Retry same record' })
+      .press('Enter');
+    await expect(panel.getByRole('status')).toContainText(
+      'Reply recorded manually. No email was sent.'
+    );
+    expect(manualRecords.size).toBe(1);
+    await page.reload();
+    const history = page.locator('#manual-reply-history');
+    await expect(
+      history.getByText(form.subject, { exact: true })
+    ).toBeVisible();
+    await expect(history.getByText(form.body, { exact: true })).toBeVisible();
+    await expect(history.locator('script')).toHaveCount(0);
+    await expect(
+      history.getByText('Reported sender: ' + form.sender, { exact: true })
+    ).toBeVisible();
+    await expect(
+      history.getByText('Administrator observations only', { exact: false })
+    ).toBeVisible();
+    await expect(
+      page.getByText('Existing message', { exact: true })
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth
+      )
+    ).toBe(true);
+    expect(
+      calls.slice(from).filter((call) => call === manualReplyRpc)
+    ).toHaveLength(3);
+    expect(
+      calls
+        .slice(from)
+        .some(
+          (call) => call.includes('/rpc/claim_') || call.includes('/rpc/save_')
+        )
+    ).toBe(false);
+  } finally {
+    manualRecords.clear();
+    manualHistoryUnavailable = false;
+    manualLoseResponse = false;
   }
 });

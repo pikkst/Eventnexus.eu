@@ -1,4 +1,9 @@
 ---
+import ProjectManualReply from '../../../components/ProjectManualReply.astro';
+import {
+  manualReplyMailbox,
+  readManualReplies,
+} from '../../../lib/admin/project-manual-replies';
 import ProjectTrackingForm from '../../../components/ProjectTrackingForm.astro';
 import { readProjectTracking } from '../../../lib/admin/project-tracking';
 import { previewCustomerDraftRecipient } from '../../../lib/admin/project-customer-drafts';
@@ -52,6 +57,11 @@ const statusNotice =
       ? statusMessages[statusChange as keyof typeof statusMessages]
       : null;
 const lead = project?.lead;
+const manualReplyRecipient = manualReplyMailbox(process.env);
+const manualReplies =
+  project && lead?.id && manualReplyRecipient
+    ? await readManualReplies(admin, project.id, lead.id)
+    : null;
 const history = result.kind === 'ok' ? result.history : null;
 const testGate =
   process.env.SUPABASE_MOCK_MODE === 'true'
@@ -295,6 +305,64 @@ if (lead) {
                   lead?.email
                 )}
               />
+            )}
+            {manualReplies !== null &&
+              manualReplyRecipient &&
+              lead?.email?.trim() && (
+                <ProjectManualReply
+                  projectId={project.id}
+                  leadId={lead.id!}
+                  sender={lead.email}
+                  recipient={manualReplyRecipient}
+                />
+              )}
+            {manualReplyRecipient && (
+              <section
+                id="manual-reply-history"
+                class="rounded border border-slate-200 bg-white p-5"
+              >
+                <h2 class="text-lg font-semibold">
+                  Manually recorded incoming replies
+                </h2>
+                <p class="mt-2 text-sm text-slate-700">
+                  Administrator observations only; neither sender identity nor
+                  provider delivery is authenticated here.
+                </p>
+                {manualReplies === null ? (
+                  <p role="status" class="mt-3">
+                    Manual reply history is unavailable.
+                  </p>
+                ) : manualReplies.length === 0 ? (
+                  <p class="mt-3">No manual replies recorded.</p>
+                ) : (
+                  <ul class="mt-3 space-y-4">
+                    {manualReplies.map((reply) => (
+                      <li class="break-words rounded border border-slate-200 p-3">
+                        <p class="font-semibold">{reply.subject}</p>
+                        <p class="text-sm text-slate-700">
+                          Reported sender: {reply.reported_sender}
+                        </p>
+                        <p class="text-sm text-slate-700">
+                          Reported recipient: {reply.reported_recipient}
+                        </p>
+                        <p class="text-sm text-slate-700">
+                          Reported received date: {reply.received_date}
+                        </p>
+                        <p class="text-sm text-slate-700">
+                          Recorded {date(reply.recorded_at)} by admin{' '}
+                          {reply.recorded_by}
+                        </p>
+                        <p class="mt-2 whitespace-pre-wrap break-words">
+                          {reply.body}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {manualReplies?.length === 10 && (
+                  <p class="mt-3">Showing the 10 most recent manual records.</p>
+                )}
+              </section>
             )}
             <section
               id="communication-history"

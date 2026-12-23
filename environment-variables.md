@@ -136,6 +136,10 @@ Server-only, off unless set to `true`. This enables recording supported signed R
 
 Apply the reviewed `adm006_project_message_delivery_receipts` migration first. Configure the Resend endpoint for `email.delivered`, `email.bounced`, `email.failed`, `email.suppressed`, and `email.complained` with its existing signing-verification setup. After deployment, separately authorize activation and verify the receipt path. Turning the flag off restores acceptance-only status and generic webhook handling without deleting recorded receipts. The switch does not backfill previously handled events.
 
+### `EVENTNEXUS_PROJECT_MANUAL_REPLY_ENABLED`
+
+Default off. After the reviewed additive `adm006_manual_project_replies` migration and explicit operator approval, exact `true` enables the protected project page to record a manually reviewed, plain-text incoming reply and display its manual history. The expected recipient is the single configured mailbox parsed from `RESEND_FROM_EMAIL`. This is not a verified provider receipt, does not access the receiving API, and does not send anything. Switching off hides the manual panel without deleting records. Keep automated inbound and customer-send flags unchanged.
+
 ### `EVENTNEXUS_INBOUND_MAIL_ENABLED`
 
 Server-only, off unless set to `true`. Enable only after the additive inbound review migration, green main build and an explicitly authorized production configuration. The provider endpoint `/api/inbound/resend` returns JSON 503 until configured; disable the provider endpoint before turning the flag off. Inbound review cannot send email.
