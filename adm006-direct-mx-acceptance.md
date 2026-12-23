@@ -154,6 +154,109 @@ behaviors. Review a suitable production parser and prove the provider's
 actual first-header shape, real sender-domain evidence, transport isolation,
 redelivery normalization and durable operational controls separately.
 
+## Offline one-message lifecycle proof (24 Dec 2026)
+
+Run `node --test scripts/proofs/email-one-shot-metadata-local.test.mjs` after
+`npm ci`. All 5 local Node tests passed (including 16 synthetic email invocations
+through the locked Miniflare email handler and a disposable SQLite-backed
+Durable Object), plus scoped ESLint and formatting. No deployable Worker
+configuration or route, DNS, production credentials, application access, actual
+email or provider call. The inline handler and private stub exist only in the
+test process; synthetic bindings do not establish direct MX provenance.
+
+- Exact-size bounded stream read (64 KiB maximum) handles valid chunks,
+  rejects declared-size mismatch, non-byte chunks and bad size before
+  admission, and propagates an I/O failure. The body is only transient bytes.
+- Exact synthetic recipient, envelope sender, single From and unique fixture
+  Subject are independently checked. The limited fixture recognition examines
+  the first Authentication-Results only; a synthetic failure denies, an
+  unsupported/missing result may record a single terminal
+  `authentication_unavailable` diagnostic for the exact challenged fixture
+  but rejects the message, never indicating a domain pass. The earlier #109
+  parser matrix remains separate; neither is a live parser.
+- Three concurrent challenged invocations create exactly one atomic SQL marker.
+  A subsequent different raw message cannot overwrite or add a row.
+  Only singleton, bounded outcome, mailbox_verified=0, synthetic time and
+  expiry are persisted. No sender, recipient, subject/challenge token,
+  Message-ID, message body, raw MIME/hash or auth header is persisted or sent
+  to the object. An unavailable outcome cannot be upgraded by another message.
+  Rejected unauthorized input creates no record. The outer HTTP handler's
+  read, write and alarm paths all return 404; only a private test stub inspects
+  this fixture's SQL store.
+- The admission deadline is immutable fixture configuration (30 minutes);
+  a cleanup alarm is scheduled before inserting the terminal marker, with
+  logical retention of at most the intended 24-hour window subject to alarm
+  delivery. An early callback preserves evidence. On restart at the synthetic
+  admission deadline, no additional marker is created. The harness explicitly
+  invokes the real DO alarm method using a clock advanced past retention, rather
+  than waiting 24 hours; rows and scheduled alarm clear and no accepted row
+  is resurrected even after cleanup. The disposable local persistence is
+  removed on exit. Actual provider alarm timing, retries, PITR deletion and
+  SMTP outcomes are not verified; local simulator HTTP 200 is not SMTP
+  acceptance. This is a one-message intake cap, not production redelivery
+  deduplication.
+
+## Minimum isolated operational smoke proposal
+
+No authorization follows from the local proof. Before provisioning, obtain
+owner confirmation that the selected separate apex (prefer the conditional
+rootwise.site candidate) is owned, has no inbound or outbound mail usage
+(including implicit MX), and may be inspected. Perform read-only authoritative
+and account-level DNS/route/plan preview. The exact reviewed rootwise-only
+[Email Routing records](https://developers.cloudflare.com/email-service/configuration/domains/#routing-records)
+would include the Cloudflare-generated MX set, SPF TXT and routing DKIM TXT;
+stop on existing records or usage requiring changes, conflicting routes, unknown
+cost or any Eventnexus apex/Resend change. Do not assume the public no-MX
+observation authorizes onboarding. Preserve a safe before/after record snapshot
+outside the repo, without publishing unrelated settings or secrets.
+
+After reviewing an exact deployable **smoke-only** candidate and actual MX
+preflight, separately ask the owner to approve only the planned DNS additions,
+one isolated Worker and new private SQLite Durable Object namespace, and one
+literal random 128-bit challenge recipient. Disable workers.dev and preview URLs
+explicitly, use no public HTTP routes/service bindings and no outgoing email
+bindings. There must be no catch-all, and no credentials for Resend, Supabase or
+any application. Inspect the terminal metadata using Cloudflare
+[Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)
+only with appropriate Worker Editor access and bounded read-only SQL, not a
+public inspector or writes; the UI queries the isolated SQL store and audits
+the operator query. Do not deploy the local test fixtures as a Worker.
+
+Verify free plan quota headroom before the smoke; the documented [Worker limits](https://developers.cloudflare.com/workers/platform/limits/)
+include 10 ms CPU and 100,000 requests/day on Free, while [DO limits](https://developers.cloudflare.com/durable-objects/platform/limits/)
+include shared 5 GB storage across Free SQLite objects. Stop on quota or
+CPU failure; no paid upgrade. Keep a fixed 30-minute admission window and
+one terminal marker, no personal message content storage. For genuine transport
+evidence, separately approve one owner-controlled email to the exact literal
+route with a unique random ASCII challenge subject and no sensitive body.
+The provider's [Activity log](https://developers.cloudflare.com/email-service/observability/logs/)
+shows per-message routing and SPF/DKIM/DMARC outcomes, so verify the exact
+route, time, challenge, provider outcome and the corresponding isolated
+terminal marker. Unsupported real header syntax is an unavailable result, not
+an excuse to weaken the parser or resend.
+
+Privacy/retention: [Email Routing analytics](https://developers.cloudflare.com/email-service/observability/metrics-analytics/)
+include sender/recipient/subject/Message-ID metadata and a documented 31-day
+retention window; [SQLite storage PITR](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+can expose previous stored data within 30 days. Warn the owner before the test;
+do not claim a logical delete immediately erases provider backups or event
+metadata. Use only a synthetic non-sensitive subject and no private body.
+The isolated DO stores only the bounded marker, never message or identity data;
+avoid logging raw message data or challenge token.
+
+On completion/failure, disable the exact test route first; verify catch-all
+remains absent/off. Record the bounded result and perform only separately
+authorized logical cleanup and disposal of the new test resources. The
+[disable routing API](https://developers.cloudflare.com/api/email-routing/methods/disable/)
+removes managed routing records. Use it for the separate apex only if routing
+was previously off, the owner authorized rollback, and the exact affected
+records are the newly created set. Otherwise stop and obtain a specific
+rollback decision, rather than disable an existing service. Remove only
+approved new resources, verify the apex snapshots and public DNS again
+after TTL. No Eventnexus apex MX/SPF/DKIM change, normal Reply-To change,
+customer email, inbound/customer-send activation or app data writes are
+part of this test.
+
 ## Owner-gated operational sequence
 
 1. Read-only preflight: verify current authoritative DNS and provider mail
