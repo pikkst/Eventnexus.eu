@@ -540,7 +540,7 @@ Implement the messaging API and a minimal admin messaging UI for sending templat
 - Definition of done: Reviewed additive service-role-only migration and SQL fixtures, synthetic authenticated real route/desktop and mobile tests; explicit production migration and separate opt-in approval still required. Do not mark the automated inbox or customer-send gates complete.
 - EST: 3 SP
 - RT:
-- QA: Local synthetic SQL and browser regression fixtures prepared, not executed while the shared Windows runner is occupied and memory constrained. Existing signed receipt workflow remains separate.
+- QA (23 Dec 2026): Astro check 0 errors/0 warnings (one pre-existing contact page hint); repository lint and scoped formatting passed. Four focused authenticated synthetic browser cases passed: default-off desktop/mobile and opt-in desktop/390px mobile with same-intent response-loss retry. The initial opt-in run reached the form but timed out on pointer stability within the 30-second test budget; the bounded 90-second keyboard-accessible path passed both cases. A disposable network-isolated PostgreSQL 17.12 instance applied all 18 ordered migrations and passed test_21 (ACL, actor/project/inquiry binding, validation, exact record and replay; zero retained fixture rows). No production migration, provider calls, messages sent, or settings changed. Existing signed receipt workflow remains separate.
 
 - [ ] Task ID: ADM-006
 

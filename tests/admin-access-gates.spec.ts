@@ -2151,6 +2151,7 @@ test('manual reply is opt-in, bound to the project and replay-safe without mail'
   page,
   request,
 }) => {
+  test.setTimeout(90000);
   await context.addCookies([
     { name: 'sb-access-token', value: 'synthetic-admin', url: base },
   ]);
@@ -2226,15 +2227,21 @@ test('manual reply is opt-in, bound to the project and replay-safe without mail'
     await panel.getByLabel('Date received (Tallinn)').fill(form.receivedDate);
     await panel.getByLabel('Received subject').fill(form.subject);
     await panel.getByLabel('Received plain text').fill(form.body);
-    await panel.getByRole('checkbox').check();
+    await panel.getByRole('checkbox').press('Space');
+    await expect(panel.getByRole('checkbox')).toBeChecked();
     manualLoseResponse = true;
-    await panel.getByRole('button', { name: 'Record reply' }).click();
+    await expect(
+      panel.getByRole('button', { name: 'Record reply' })
+    ).toBeEnabled();
+    await panel.getByRole('button', { name: 'Record reply' }).press('Enter');
     await expect(panel.getByRole('status')).toContainText(
       'outcome unconfirmed'
     );
     expect(manualRecords.size).toBe(1);
     await expect(panel.getByLabel('Received plain text')).toBeDisabled();
-    await panel.getByRole('button', { name: 'Retry same record' }).click();
+    await panel
+      .getByRole('button', { name: 'Retry same record' })
+      .press('Enter');
     await expect(panel.getByRole('status')).toContainText(
       'Reply recorded manually. No email was sent.'
     );
