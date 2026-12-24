@@ -90,6 +90,16 @@ jobs:
           supabase db query --file supabase/tests/test_22_pay001_private_quote_drafts.sql
           supabase db query --file supabase/tests/test_23_pay001_lead_cleanup_guard.sql
 
+      - name: Test disposable generation-fenced quote purge proof
+        env:
+          EVENTNEXUS_DISPOSABLE_DB: '1'
+        run: |
+          test "$EVENTNEXUS_DISPOSABLE_DB" = '1'
+          env -i PATH="$PATH" PGPASSWORD=postgres PGOPTIONS='-c eventnexus.disposable_quote_purge_proof=1 -c lock_timeout=5s -c statement_timeout=60s' \
+            psql -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54330 -U postgres -d postgres \
+              -f supabase/tests/test_24_pay001_quote_purge_proof.sql
+        timeout-minutes: 2
+
       - name: Test concurrent lead cleanup and quote protection
         env:
           EVENTNEXUS_DISPOSABLE_DB: '1'
