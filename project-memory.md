@@ -161,6 +161,8 @@ This file stores stable context and decisions for future agents.
 
 - ADM-006 isolated smoke Worker: a separate inert-by-default configuration under scripts/proofs/direct-mx-smoke stores only a singleton terminal metadata candidate in its private SQLite namespace, never raw message data or any identity. It has no public HTTP or outgoing message path and does not alter the application deployment. Strict local synthetic tests are separate from real SMTP and route acceptance.
 
+- PAY-001 owner selected project-based accounting and invoices on 24 Dec 2026. First slice is internal draft/accepted quote and external invoice/verified settlement tracking; no automatic collection, accounting-provider selection, live invoice, tax assumption or customer portal is authorized.
+
 ## Quality Bar
 
 The project should feel like a capable company building serious systems, not a generic AI landing page. Content, design, and engineering choices should support trust, clarity, and practical delivery.

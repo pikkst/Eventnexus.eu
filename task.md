@@ -128,7 +128,7 @@ This status was audited against the actual `main` branch implementation, version
 - [x] Add email notification workflow if needed.
 - [x] Fix project request submission 500 error.
 - [ ] Add payment-provider planning for future service products.
-  - **PAY-001 planning proposal (24 Dec 2026):** [First service payment planning](pay001-service-payment-planning.md) compares negotiated invoice/bank transfer, Stripe Checkout and Stripe Invoicing, with current published Estonia rates, a separate quote/payment/fulfillment contract and acceptance gates. Owner product/price/terms and accountant confirmation remain pending; no payment code or provider activation.
+  - **PAY-001 planning proposal (24 Dec 2026):** [First service payment planning](pay001-service-payment-planning.md) compares negotiated invoice/bank transfer, Stripe Checkout and Stripe Invoicing, with current published Estonia rates, a separate quote/payment/fulfillment contract and acceptance gates. Owner selected project-based invoice accounting on 24 Dec. Exact quote terms/tax treatment and production approval remain pending; no invoice issuance or provider activation. Synthetic offline project invoice accounting proof passed 12 focused tests; the next implementation slice needs private durable schema, real evidence confirmation, refund/credit-note decisions and admin UI tests.
 
 ## Phase 4A - Admin Operations Foundation
 

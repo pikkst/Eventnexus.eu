@@ -1,6 +1,6 @@
 # PAY-001 - First service payment planning
 
-Status: planning proposal, not approved for implementation or production. Prepared on 24 Dec 2026 against main `46b11c92ccaf4e7464bf913747ce0a976012a5c9`.
+Status: owner selected project-based invoice accounting on 24 Dec 2026. Production, invoice issuance, specific customer terms, and payment-provider activation remain unapproved. Prepared on 24 Dec 2026 against main `46b11c92ccaf4e7464bf913747ce0a976012a5c9`.
 
 ## Task description
 
@@ -10,9 +10,9 @@ Select the first direct EventNexus service payment workflow before adding paymen
 
 As the EventNexus owner, I want to issue an agreed project price and reconcile payment without confusing an estimated budget with an obligation or introducing fixed platform costs. As a client I want a clear scope, price, currency, due date, payment and refund terms before I commit.
 
-## Recommended first slice (decision pending)
+## Selected first slice (owner decision)
 
-Start with negotiated direct service invoices in EUR, not a public marketplace or generic buy button. The owner approves a project-specific quote/milestone and issues it through the existing accounting process; the admin workspace can later track a payment reference and verified settlement. This approach supports varied project scope without assuming a standard product price. A fixed-price discovery package could instead be piloted when the exact deliverable, price, cancellation and fulfillment policy are defined. No product, deposit percentage, tax setting, customer invoice, charge or payment account is approved by this document.
+The owner selected project-based accounting and invoices, not a public marketplace or generic buy button. EUR is the proposed first currency; actual invoice terms, amounts, tax treatment and refund policy are not yet confirmed. The owner approves a project-specific quote/milestone and issues it through the existing accounting process; the admin workspace can later track a payment reference and verified settlement. This approach supports varied project scope without assuming a standard product price. A fixed-price discovery package could instead be piloted when the exact deliverable, price, cancellation and fulfillment policy are defined. No product, deposit percentage, tax setting, customer invoice, charge or payment account is approved by this document.
 
 | Option                             | Suitable use                                                                    | Costs and tradeoffs                                                                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,10 +41,10 @@ Provider references (reviewed 24 Dec 2026): [Stripe Estonia pricing](https://str
 
 ## Definition of done
 
-Owner approves the bounded service and payment approach and the technical acceptance contract is revised accordingly. This planning checkpoint alone does not close Phase 4 or authorize writing payment code. Future customer portal, freelancer payments, escrow, marketplace compliance, third-party payouts and subscription billing remain separate tasks.
+The owner has selected the direct project-based invoice direction. Specific terms and accounting treatment still require approval; the contract can be tested using synthetic fixtures, but this checkpoint does not close Phase 4 or authorize issuing invoices, recording live settlements or activating payments. Future customer portal, freelancer payments, escrow, marketplace compliance, third-party payouts and subscription billing remain separate tasks.
 
 **EST:** 1 SP planning; subsequent implementation estimated after scope approval.
 
 **RT:** CTO review and owner/accountant confirmation pending.
 
-**QA:** Documentation and repository contract review only; no provider or monetary operations.
+**QA:** Synthetic contract proof only: 12 focused Node tests passed locally (exact cents, owner/quote version binding, bounded milestone allocations, duplicate invoice or evidence, partial/settled/uninvoiced distinction, overpayment, malformed and unknown records). CI will run the same proof. No app imports, persistence, real verification, invoice issue, refund/dispute handling or provider/monetary operations.
