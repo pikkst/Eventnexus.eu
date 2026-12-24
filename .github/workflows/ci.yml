@@ -37,6 +37,10 @@ jobs:
         run: node --test scripts/proofs/project-invoice-accounting.test.mjs
         timeout-minutes: 2
 
+      - name: Test lead cleanup batching and hold reporting
+        run: node --test scripts/proofs/lead-cleanup-runner.test.mjs
+        timeout-minutes: 2
+
       - name: Type check
         run: npx astro check
 
@@ -80,6 +84,13 @@ jobs:
           supabase db query --file supabase/tests/test_20_admin_project_tracking.sql
           supabase db query --file supabase/tests/test_21_admin_manual_project_replies.sql
           supabase db query --file supabase/tests/test_22_pay001_private_quote_drafts.sql
+          supabase db query --file supabase/tests/test_23_pay001_lead_cleanup_guard.sql
+
+      - name: Test concurrent lead cleanup and quote protection
+        env:
+          EVENTNEXUS_DISPOSABLE_DB: '1'
+        run: python3 supabase/tests/pay001_lead_cleanup_concurrency.py
+        timeout-minutes: 2
 
   test:
     name: E2E tests
