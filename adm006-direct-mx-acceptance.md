@@ -291,3 +291,60 @@ part of this test.
    differences. Do not turn on automated inbound, general sending, or replay
    prior accepted/unknown test messages. Keep the manual-only fallback until
    the remaining operational gates and separate release approval are complete.
+
+## Isolated smoke Worker candidate (24 Dec 2026)
+
+The separate configuration at `scripts/proofs/direct-mx-smoke/wrangler.json`
+is **inert by default**. It is not referenced by the application deployment
+configuration. Its only binding is a new private SQLite Durable Object.
+There are no public Worker or preview URLs, HTTP routes, service bindings,
+mail-send binding, production credentials or app database access. The handler
+always returns HTTP 404. The local simulator's unsafe trigger endpoint exists
+only in the test harness and is not included in the deployed Worker.
+
+Do not deploy yet. First complete the account-level DNS/route/plan preflight,
+verify the chosen Worker name and namespace are unused, and review the exact
+deployment configuration. Before the separately approved single mail test,
+use a new random 128-bit lowercase hex value for the literal recipient
+`proof-<value>@rootwise.site` and matching ASCII subject
+`ADM-006 proof <value>`. Set the exact owner-controlled sender and one fixed
+13-digit UTC epoch-millisecond admission start in private test configuration
+only (never commit these values); arm only the reviewed new Worker.
+Admission is limited to 30 minutes from the fixed start, and logical metadata
+retention ends 24 hours after that start. Never re-arm or change the start
+on an existing namespace. No catch-all is allowed.
+
+The handler validates the envelope, one exact author and challenge subject,
+a 64 KiB MIME bound and 16 KiB ASCII header bound. It supports a restricted
+single-mailbox display phrase (including a common encoded-word shape), not a
+general MIME parser; unsupported or ambiguous syntax must not be accepted.
+Only the first ordered Authentication-Results field is considered, using
+the strict #109 auth grammar. The only persisted outcomes are
+`provider_domain_candidate` and `authentication_unavailable`; the former is
+only a candidate until genuine direct MX provenance is independently verified.
+The latter is explicitly rejected as SMTP traffic. Neither verifies a
+mailbox, grants authority or triggers an application action. An explicit
+domain authentication failure or malformed/ambiguous sender is rejected
+without recording. The singleton row has exactly five metadata columns:
+singleton, outcome, mailbox_verified (always 0), recorded_at and expires_at.
+No address, raw MIME, subject, Message-ID, token, body or raw hash is stored.
+There is no application-accessible inspection or deletion endpoint.
+
+Inspect only that private marker via read-only Data Studio with existing
+appropriate permissions. Compare provider routing evidence independently;
+the provider may retain message metadata and SQLite historical storage as
+described above. The real provider alarm firing time, parser compatibility
+with real headers, and SMTP behavior are not established by the local
+simulator. Disable the literal route first after the one authorized test,
+verify it is disabled, then follow the separate cleanup/rollback gates.
+
+Local verification on the exact candidate: five synthetic test suites passed (all 65 tests across the new candidate and the two earlier proof suites passed),
+including actual local email dispatch into the exact Worker, restart,
+concurrent one-shot admission, absence of public HTTP routes, private SQLite
+metadata readback, the unavailable terminal outcome, closed window and
+negative author/envelope/header cases. Readback uses a disposable local
+database opened read-only after the simulator is stopped, not an inspection
+handler. The Wrangler dry-run bundles the separate configuration with only
+the private binding and blank disabled variables. No actual provider, DNS,
+SMTP, production data or email changes. The test is added to hosted CI
+quality gates; canonical CI must still pass.

@@ -29,6 +29,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Run isolated SMTP smoke candidate tests
+        run: node --test scripts/proofs/email-isolated-direct-mx-smoke.test.mjs
+        timeout-minutes: 2
+
       - name: Type check
         run: npx astro check
 
