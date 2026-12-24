@@ -33,6 +33,10 @@ jobs:
         run: node --test scripts/proofs/email-isolated-direct-mx-smoke.test.mjs
         timeout-minutes: 2
 
+      - name: Test isolated project invoice accounting contract
+        run: node --test scripts/proofs/project-invoice-accounting.test.mjs
+        timeout-minutes: 2
+
       - name: Type check
         run: npx astro check
 

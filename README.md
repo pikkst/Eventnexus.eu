@@ -26,6 +26,7 @@ Build the foundation for the Eventnexus corporate platform, starting with clear 
 - `service-page-copy.md` - first services page copy draft
 - `contact-lead-flow.md` - first structured project request and lead-capture flow
 - `technical-architecture.md` - technical architecture decisions
+- [First service payment planning](pay001-service-payment-planning.md) - PAY-001 proposal, pending owner decision
 - `design-system.md` - styling and design system direction
 - `supabase-usage.md` - Supabase lead-capture and future backend usage plan
 - `environment-variables.md` - environment variable names and placement rules
