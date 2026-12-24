@@ -15,6 +15,7 @@ import time
 import uuid
 
 from pay001_local_postgres_endpoint import prove_endpoint
+from pay001_quote_read_acceptance import verify_quote_read
 
 ROOT = Path(__file__).resolve().parent
 PROOF_BLOB = "f38ad93b18523849489fa9093e636dddaed723ab"
@@ -425,6 +426,7 @@ try:
                f"AND EXISTS(SELECT 1 FROM public.projects WHERE id='{c.p}' AND lead_id='{other}') "
                f"AND EXISTS(SELECT 1 FROM eventnexus_billing_private.project_quote_drafts WHERE id='{c.first}' AND lead_id='{c.l}');"), "t")
     print("PASS reassociation-first actual lock wait: old and new leads plus original draft untouched")
+    verify_quote_read(sql, service, verify, uid, Case, actor)
 finally:
     cleanup_errors = []
     for session in reversed(sessions):
