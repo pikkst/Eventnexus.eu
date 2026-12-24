@@ -159,6 +159,8 @@ This file stores stable context and decisions for future agents.
 
 - ADM-006 rootwise.site preflight, 24 Dec 2026: owner confirmed the separate apex is unused for mail and permitted necessary isolated test configuration changes. Authoritative public DNS showed no MX or apex SPF; website/verification records must remain unchanged. The account-level routing status, catch-all, plan and DNS preview are still unverified because dashboard sign-in and CLI authorization are unavailable. #110 main CI 51471139538 passed. No provider, DNS, production data or mail changes. Keep the separately bounded operational gates and existing production mail unchanged.
 
+- ADM-006 isolated smoke Worker: a separate inert-by-default configuration under scripts/proofs/direct-mx-smoke stores only a singleton terminal metadata candidate in its private SQLite namespace, never raw message data or any identity. It has no public HTTP or outgoing message path and does not alter the application deployment. Strict local synthetic tests are separate from real SMTP and route acceptance.
+
 ## Quality Bar
 
 The project should feel like a capable company building serious systems, not a generic AI landing page. Content, design, and engineering choices should support trust, clarity, and practical delivery.
