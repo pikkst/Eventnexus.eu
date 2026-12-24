@@ -157,6 +157,8 @@ This file stores stable context and decisions for future agents.
 - Future platform direction: add a client portal so real clients can log in, view their project progress, and send direct messages to the admin team; later extend into a freelancer marketplace where clients can publish projects, freelancers can bid or accept work, and payments are released only after delivery is approved.
 - Freelancer marketplace design rule: the system must include clear milestones, approval checkpoints, evidence of delivery, and dispute-safe payment logic before any real money movement is introduced.
 
+- ADM-006 rootwise.site preflight, 24 Dec 2026: owner confirmed the separate apex is unused for mail and permitted necessary isolated test configuration changes. Authoritative public DNS showed no MX or apex SPF; website/verification records must remain unchanged. The account-level routing status, catch-all, plan and DNS preview are still unverified because dashboard sign-in and CLI authorization are unavailable. #110 main CI 51471139538 passed. No provider, DNS, production data or mail changes. Keep the separately bounded operational gates and existing production mail unchanged.
+
 ## Quality Bar
 
 The project should feel like a capable company building serious systems, not a generic AI landing page. Content, design, and engineering choices should support trust, clarity, and practical delivery.
