@@ -79,6 +79,7 @@ jobs:
           supabase db query --file supabase/tests/test_19_admin_inbound_review.sql
           supabase db query --file supabase/tests/test_20_admin_project_tracking.sql
           supabase db query --file supabase/tests/test_21_admin_manual_project_replies.sql
+          supabase db query --file supabase/tests/test_22_pay001_private_quote_drafts.sql
 
   test:
     name: E2E tests
