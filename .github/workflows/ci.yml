@@ -106,6 +106,16 @@ jobs:
         run: python3 supabase/tests/pay001_lead_cleanup_concurrency.py
         timeout-minutes: 2
 
+      - name: Test disposable generation purge concurrency
+        env:
+          EVENTNEXUS_DISPOSABLE_DB: '1'
+          EVENTNEXUS_DISPOSABLE_SUPABASE_DOCKER: '1'
+          EVENTNEXUS_PURGE_PROOF_INJECT_FAILURE: ''
+        run: |
+          python3 -m unittest discover -s supabase/tests -p 'test_pay001_local_postgres_endpoint.py'
+          python3 supabase/tests/pay001_quote_purge_concurrency.py
+        timeout-minutes: 2
+
   test:
     name: E2E tests
     runs-on: ubuntu-latest
