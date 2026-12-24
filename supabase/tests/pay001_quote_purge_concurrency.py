@@ -14,6 +14,8 @@ import threading
 import time
 import uuid
 
+from pay001_local_postgres_endpoint import prove_endpoint
+
 ROOT = Path(__file__).resolve().parent
 PROOF_BLOB = "f38ad93b18523849489fa9093e636dddaed723ab"
 MIGRATION_MANIFEST = "69aec6ce912c368e80b86ad79937144dcc0478a10888fecc9ed03e574d72e6da"
@@ -90,15 +92,19 @@ def service(statement):
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, db=DB):
         self.name = "pay001-purge-" + uuid.uuid4().hex
-        self.process = subprocess.Popen(argv(DB), env={**ENV, "PGAPPNAME": self.name},
+        self.process = subprocess.Popen(argv(db), env={**ENV, "PGAPPNAME": self.name},
                                         text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, bufsize=1)
         self.lines = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
         try:
             self.pid = int(self.execute("SELECT pg_backend_pid();"))
+            if db == DB:
+                verify(base_sql("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE "
+                                f"pid={self.pid} AND application_name='{self.name}' "
+                                f"AND datname='{DB}' AND usename='postgres');"), "t")
         except BaseException:
             self.close()
             raise
@@ -163,32 +169,57 @@ def wait_for_block(waiter, holder):
     raise AssertionError("Expected actual lock wait on the designated holder")
 
 
+# Keep one verified physical connection for every base-database operation,
+# including CREATE/DROP. Do not reconnect to an unverified endpoint for cleanup.
+base_session = None
+
+
+def base_sql(statement):
+    if base_session is None:
+        raise RuntimeError("Disposable base connection not established")
+    return base_session.execute(statement)
+
+
+def endpoint_snapshot():
+    return json.loads(base_sql("SELECT jsonb_build_object('address',host(inet_server_addr()),"
+                               "'port',inet_server_port(),'database',current_database(),"
+                               "'user',current_user,'session_user',session_user,"
+                               "'version_num',current_setting('server_version_num')::integer);"))
+
+
 def empty_base_snapshot():
-    return sql("SELECT jsonb_build_object('loopback',inet_server_addr()='127.0.0.1'::inet "
-               "AND inet_server_port()=54330 AND current_database()='postgres',"
-               "'opt_in',current_setting('eventnexus.disposable_quote_purge_proof',true)='1',"
+    return base_sql("SELECT jsonb_build_object('opt_in',current_setting('eventnexus.disposable_quote_purge_proof',true)='1',"
                "'leads',(SELECT count(*) FROM public.project_leads),"
                "'projects',(SELECT count(*) FROM public.projects),"
                "'drafts',(SELECT count(*) FROM eventnexus_billing_private.project_quote_drafts),"
                "'proof_absent',to_regnamespace('eventnexus_purge_proof') IS NULL,"
                f"'public_legacy',has_function_privilege('service_role','{LEGACY_PUBLIC}','EXECUTE'),"
-               f"'private_legacy',has_function_privilege('service_role','{LEGACY_PRIVATE}','EXECUTE'));", "postgres")
+               f"'private_legacy',has_function_privilege('service_role','{LEGACY_PRIVATE}','EXECUTE'));")
 
 
-BASE_EXPECTED = {"loopback": True, "opt_in": True, "leads": 0, "projects": 0,
+BASE_EXPECTED = {"opt_in": True, "leads": 0, "projects": 0,
                  "drafts": 0, "proof_absent": True, "public_legacy": True, "private_legacy": True}
 # Base database is never used for committed fixtures or modified grants.
 def role_snapshot():
-    return sql("SELECT jsonb_agg(jsonb_build_object('name',rolname,'super',rolsuper,"
+    return base_sql("SELECT jsonb_agg(jsonb_build_object('name',rolname,'super',rolsuper,"
                "'login',rolcanlogin,'createdb',rolcreatedb,'createrole',rolcreaterole,"
                "'bypassrls',rolbypassrls,'replication',rolreplication) ORDER BY rolname) "
-               "FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role');", "postgres")
+               "FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role');")
 
 
-base_before = json.loads(empty_base_snapshot())
-verify(base_before, BASE_EXPECTED)
-roles_before = role_snapshot()
-verify(sql(f"SELECT count(*) FROM pg_database WHERE datname='{DB}';", "postgres"), "0")
+base_session = Session("postgres")
+try:
+    base_endpoint = endpoint_snapshot()
+    endpoint_mode = prove_endpoint(base_endpoint, base_session.pid, base_session.name, ROOT.parent.parent,
+                                   os.environ.get("EVENTNEXUS_DISPOSABLE_SUPABASE_DOCKER") == "1")
+    print("PASS verified disposable PostgreSQL endpoint: " + endpoint_mode)
+    base_before = json.loads(empty_base_snapshot())
+    verify(base_before, BASE_EXPECTED)
+    roles_before = role_snapshot()
+    verify(base_sql(f"SELECT count(*) FROM pg_database WHERE datname='{DB}';"), "0")
+except BaseException:
+    base_session.close()
+    raise
 
 created = False
 db_oid = None
@@ -200,10 +231,16 @@ def setup_database():
     global created, db_oid
     # A fresh template0 clone avoids taking a lock on the running Supabase
     # application database or copying unrelated auth/application contents.
-    sql(f'CREATE DATABASE "{DB}" TEMPLATE template0;', "postgres")
+    base_sql(f'CREATE DATABASE "{DB}" TEMPLATE template0;')
     created = True
-    db_oid = int(sql(f"SELECT oid FROM pg_database WHERE datname='{DB}' AND pg_get_userbyid(datdba)='postgres';", "postgres"))
-    verify(sql("SELECT current_database();"), DB)
+    db_oid = int(base_sql(f"SELECT oid FROM pg_database WHERE datname='{DB}' AND pg_get_userbyid(datdba)='postgres';"))
+    # The first connection to the unique new DB must be observed by the same
+    # validated physical base connection before any fixture setup.
+    probe = Session()
+    try:
+        verify(probe.execute("SELECT current_database();"), DB)
+    finally:
+        probe.close()
     # Cluster roles already exist in local Supabase. Only a minimal auth schema
     # is simulated in this isolated DB; never grant/modify any cluster roles.
     sql("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY,email text); "
@@ -399,14 +436,20 @@ finally:
     # in the base database. Verify database identity/owner; no FORCE or broad drop.
     try:
         if created:
-            identity = sql(f"SELECT oid FROM pg_database WHERE datname='{DB}' AND pg_get_userbyid(datdba)='postgres';", "postgres")
+            identity = base_sql(f"SELECT oid FROM pg_database WHERE datname='{DB}' AND pg_get_userbyid(datdba)='postgres';")
             verify(identity, str(db_oid))
-            sql(f'DROP DATABASE "{DB}";', "postgres")
-        verify(sql(f"SELECT count(*) FROM pg_database WHERE datname='{DB}';", "postgres"), "0")
+            base_sql(f'DROP DATABASE "{DB}";')
+        verify(base_sql(f"SELECT count(*) FROM pg_database WHERE datname='{DB}';"), "0")
         verify(json.loads(empty_base_snapshot()), base_before)
         verify(role_snapshot(), roles_before)
+        verify(endpoint_snapshot(), base_endpoint)
     except Exception as exc:
         cleanup_errors.append(exc)
+    finally:
+        try:
+            base_session.close()
+        except Exception as exc:
+            cleanup_errors.append(exc)
     if cleanup_errors:
         raise RuntimeError("Disposable teardown or unchanged-base check failed") from cleanup_errors[0]
     print("PASS disposable database teardown and unchanged base/cluster-role sentinels")
