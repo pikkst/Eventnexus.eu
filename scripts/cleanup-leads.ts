@@ -1,4 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  CLEANUP_BATCH_SIZE,
+  cleanupExitCode,
+  cleanupLeadBatches,
+  retentionCutoff,
+} from './lead-cleanup-runner.mjs';
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -16,28 +22,27 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
 });
 
 async function cleanupLeads() {
-  const retentionDays = parseInt(process.env.RETENTION_LEAD_DAYS || '1095', 10);
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - retentionDays);
+  const cutoff = retentionCutoff(process.env.RETENTION_LEAD_DAYS);
+  console.log(`Cleaning up project_leads older than ${cutoff}...`);
 
-  console.log(
-    `Cleaning up project_leads older than ${cutoff.toISOString()}...`
+  const summary = await cleanupLeadBatches(() =>
+    supabase.rpc('cleanup_expired_project_leads', {
+      p_cutoff: cutoff,
+      p_limit: CLEANUP_BATCH_SIZE,
+    })
   );
 
-  const { error } = await supabase
-    .from('project_leads')
-    .delete()
-    .lt('created_at', cutoff.toISOString());
-
-  if (error) {
-    console.error('Cleanup failed:', error.message);
-    process.exit(1);
+  // Bound logs to counts and stable outcomes: no lead IDs, scopes, emails,
+  // or raw RPC errors. No fallback to the legacy unguarded DELETE.
+  if (cleanupExitCode(summary) === 0) {
+    console.log('Project leads cleanup completed.', summary);
+  } else {
+    console.error('Project leads cleanup not complete.', summary);
   }
-
-  console.log('Project leads cleanup completed.');
+  process.exitCode = cleanupExitCode(summary);
 }
 
-cleanupLeads().catch((err) => {
-  console.error('Unexpected error:', err);
-  process.exit(1);
+cleanupLeads().catch(() => {
+  console.error('Project leads cleanup failed before confirmation.');
+  process.exitCode = 1;
 });
