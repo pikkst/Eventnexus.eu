@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { followUpWindow } from '../src/lib/admin/project-follow-up';
 
 test.describe.configure({ mode: 'default' });
 
@@ -96,6 +97,21 @@ const fixtureLead = {
 const calls: string[] = [];
 const drafts = new Map<string, string>();
 let dashboardFixture: 'ready' | 'inbox-down' | null = null;
+let followUpFixture:
+  | 'ready'
+  | 'overdue-down'
+  | 'malformed'
+  | 'conflict'
+  | 'terminal'
+  | 'empty'
+  | null = null;
+const followUpRequests: string[][] = [];
+const followUpTitle = 'Synthetic follow-up <script>not executable</script>';
+const fixtureDateOffset = (date: string, delta: number) => {
+  const value = new Date(date + 'T00:00:00Z');
+  value.setUTCDate(value.getUTCDate() + delta);
+  return value.toISOString().slice(0, 10);
+};
 let linked = false;
 let projectPosts = 0;
 let statusFixture: { status: string; revision: number } | null = null;
@@ -575,6 +591,56 @@ const stub = createServer((req, res) => {
     }
     if (req.method !== 'GET' || req.headers.apikey !== 'synthetic-server-key')
       return json({ message: 'Unexpected project read' }, 403);
+    if (
+      url.searchParams.get('select')?.includes('follow_up_date,next_action')
+    ) {
+      const bounds = url.searchParams.getAll('follow_up_date');
+      followUpRequests.push(bounds);
+      const window = followUpWindow(new Date())!;
+      const overdue = bounds.length === 1 && bounds[0] === 'lt.' + window.today;
+      const upcoming =
+        bounds.length === 2 &&
+        bounds[0] === 'gte.' + window.today &&
+        bounds[1] === 'lte.' + window.through;
+      if (
+        url.searchParams.get('select') !==
+          'id,status,follow_up_date,next_action,lead:project_leads!projects_lead_id_fkey(project_title)' ||
+        url.searchParams.get('order') !== 'follow_up_date.asc,id.asc' ||
+        url.searchParams.get('limit') !== '6' ||
+        url.searchParams.get('status') !==
+          'in.(new,reviewed,accepted,in_progress,awaiting_client_input,delivered,blocked,on_hold)' ||
+        (!overdue && !upcoming)
+      )
+        return json({}, 400);
+      if (!followUpFixture || followUpFixture === 'empty') return json([]);
+      if (overdue && followUpFixture === 'overdue-down') return json({}, 503);
+      const row = (n: number, due: string) => ({
+        id: '00000000-0000-4000-8000-' + String(n).padStart(12, '0'),
+        status: 'awaiting_client_input',
+        follow_up_date: due,
+        next_action: n === 1 ? 'Synthetic next action <b>safe</b>' : null,
+        lead: { project_title: n === 1 ? followUpTitle : 'Follow-up ' + n },
+      });
+      if (overdue && followUpFixture === 'malformed')
+        return json([row(1, '2026-02-30')]);
+      if (overdue && followUpFixture === 'terminal')
+        return json([
+          {
+            ...row(1, fixtureDateOffset(window.today, -1)),
+            status: 'completed',
+          },
+        ]);
+      if (overdue)
+        return json(
+          Array.from({ length: 6 }, (_, index) =>
+            row(index + 1, fixtureDateOffset(window.today, -6 + index))
+          )
+        );
+      return json([
+        row(followUpFixture === 'conflict' ? 1 : 7, window.today),
+        row(8, window.through),
+      ]);
+    }
     if (dashboardFixture && url.searchParams.get('limit') === '5') {
       if (
         url.searchParams.get('select') !==
@@ -2495,6 +2561,203 @@ test('dashboard distinguishes a source outage from an empty list', async ({
     ).toBeVisible();
   } finally {
     dashboardFixture = null;
+  }
+});
+
+test('follow-up calendar uses Tallinn civil dates, leap days and DST', () => {
+  const cases = [
+    ['2026-12-31T21:59:59Z', '2026-12-31', '2027-01-07'],
+    ['2026-12-31T22:00:00Z', '2027-01-01', '2027-01-08'],
+    ['2028-02-28T22:00:00Z', '2028-02-29', '2028-03-07'],
+    ['2026-03-29T20:59:59Z', '2026-03-29', '2026-04-05'],
+    ['2026-03-29T21:00:00Z', '2026-03-30', '2026-04-06'],
+    ['2026-10-25T21:59:59Z', '2026-10-25', '2026-11-01'],
+    ['2026-10-25T22:00:00Z', '2026-10-26', '2026-11-02'],
+  ];
+  for (const [instant, today, through] of cases)
+    expect(followUpWindow(new Date(instant))).toEqual({ today, through });
+  expect(followUpWindow(new Date(NaN))).toBeNull();
+});
+
+test('dashboard follow-up projection is bounded, prioritised, escaped and navigable', async ({
+  context,
+  page,
+}, testInfo) => {
+  dashboardFixture = 'ready';
+  followUpFixture = 'ready';
+  followUpRequests.length = 0;
+  if (testInfo.project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  try {
+    const response = await page.goto(base + '/admin');
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    expect(response?.headers()['x-robots-tag']).toBe('noindex');
+    expect(await response?.text()).not.toContain(fixtureLead.email);
+    const overdue = page.getByRole('region', {
+      name: 'Tähtaja ületanud järeltegevused',
+    });
+    const upcoming = page.getByRole('region', {
+      name: 'Tänased ja lähenevad järeltegevused',
+    });
+    await expect(overdue.getByRole('listitem')).toHaveCount(5);
+    await expect(overdue.getByRole('link')).toHaveText([
+      followUpTitle,
+      'Follow-up 2',
+      'Follow-up 3',
+      'Follow-up 4',
+      'Follow-up 5',
+    ]);
+    await expect(
+      overdue.getByText('Synthetic next action <b>safe</b>', { exact: true })
+    ).toBeVisible();
+    await expect(
+      overdue.getByText('Kuvatud 5 varaseimat; järeltegevusi on veel.')
+    ).toBeVisible();
+    await expect(
+      overdue.getByRole('link', { name: followUpTitle })
+    ).toHaveAttribute(
+      'href',
+      '/admin/projects/00000000-0000-4000-8000-000000000001'
+    );
+    await expect(upcoming.getByRole('listitem')).toHaveCount(2);
+    await expect(upcoming.locator('time').first()).toContainText('Täna');
+    const window = followUpWindow(new Date())!;
+    await expect(upcoming.locator('time').first()).toHaveAttribute(
+      'datetime',
+      window.today
+    );
+    await expect(upcoming.locator('time').last()).toHaveAttribute(
+      'datetime',
+      window.through
+    );
+    expect(followUpRequests).toHaveLength(2);
+    expect(followUpRequests).toEqual(
+      expect.arrayContaining([
+        ['lt.' + window.today],
+        ['gte.' + window.today, 'lte.' + window.through],
+      ])
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(
+      await page
+        .locator('#follow-up-heading')
+        .evaluate((node) =>
+          Boolean(
+            node.compareDocumentPosition(
+              document.getElementById('inquiries')!
+            ) & Node.DOCUMENT_POSITION_FOLLOWING
+          )
+        )
+    ).toBe(true);
+  } finally {
+    dashboardFixture = null;
+    followUpFixture = null;
+  }
+});
+
+test('dashboard follow-ups distinguish partial failure, malformed data and genuine empty', async ({
+  context,
+  page,
+}) => {
+  dashboardFixture = 'ready';
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  try {
+    for (const mode of ['overdue-down', 'malformed', 'terminal'] as const) {
+      followUpFixture = mode;
+      await page.goto(base + '/admin');
+      const overdue = page.getByRole('region', {
+        name: 'Tähtaja ületanud järeltegevused',
+      });
+      await expect(overdue.getByRole('status')).toHaveText(
+        'Järeltegevuste andmed pole praegu kättesaadavad.'
+      );
+      await expect(
+        page
+          .getByRole('region', { name: 'Tänased ja lähenevad järeltegevused' })
+          .getByRole('listitem')
+      ).toHaveCount(2);
+      await expect(
+        page
+          .getByRole('region', { name: 'Viimati uuendatud projektid' })
+          .getByRole('link', { name: fixtureLead.project_title })
+      ).toBeVisible();
+    }
+    followUpFixture = 'empty';
+    await page.goto(base + '/admin');
+    await expect(
+      page.getByText('Tähtaja ületanud järeltegevusi pole.')
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        'Täna ega järgmise 7 päeva jooksul pole järeltegevusi planeeritud.'
+      )
+    ).toBeVisible();
+    await expect(
+      page.getByText('Järeltegevuste andmed pole praegu kättesaadavad.')
+    ).toHaveCount(0);
+  } finally {
+    dashboardFixture = null;
+    followUpFixture = null;
+  }
+});
+
+test('dashboard follow-up HTTP response exposes only validated bounded project rows', async ({
+  request,
+}) => {
+  dashboardFixture = 'ready';
+  followUpFixture = 'ready';
+  followUpRequests.length = 0;
+  try {
+    const response = await request.get(base + '/admin', {
+      headers: { Cookie: cookie('admin') },
+    });
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('no-store');
+    expect(response.headers()['x-robots-tag']).toBe('noindex');
+    const html = await response.text();
+    expect(html).toContain(
+      'Synthetic follow-up &lt;script&gt;not executable&lt;/script&gt;'
+    );
+    expect(html).not.toContain('<script>not executable</script>');
+    expect(html).not.toContain(fixtureLead.email);
+    expect(html).toContain('Follow-up 5');
+    expect(html).not.toContain('Follow-up 6');
+    expect(html).toContain('Follow-up 7');
+    expect(html).toContain('Follow-up 8');
+    expect(html).toContain('Kuvatud 5 varaseimat; järeltegevusi on veel.');
+    expect(followUpRequests).toHaveLength(2);
+  } finally {
+    dashboardFixture = null;
+    followUpFixture = null;
+  }
+});
+
+test('dashboard rejects contradictory cross-bucket dates after a concurrent tracking edit', async ({
+  request,
+}) => {
+  dashboardFixture = 'ready';
+  followUpFixture = 'conflict';
+  try {
+    const response = await request.get(base + '/admin', {
+      headers: { Cookie: cookie('admin') },
+    });
+    expect(response.status()).toBe(200);
+    const html = await response.text();
+    expect(
+      html.match(/Järeltegevuste andmed pole praegu kättesaadavad\./g)
+    ).toHaveLength(2);
+    expect(html).not.toContain('Synthetic next action');
+    expect(html).toContain(fixtureLead.project_title);
+  } finally {
+    dashboardFixture = null;
+    followUpFixture = null;
   }
 });
 

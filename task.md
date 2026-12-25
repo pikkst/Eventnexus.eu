@@ -696,9 +696,40 @@ Add automated smoke tests covering admin login protection, invalid status transi
 - Keep Project Management first in the navigation and Inquiries second. Keep the existing detail routes, filters, and role checks. Dashboard reads are bounded and do not send mail or write data.
 - Local verification: 16 focused Playwright checks passed, including desktop and 390 px navigation, keyboard entry to the filtered board, partial data failure, and admin access gates. Lint and Astro check passed. Production acceptance: 23 Dec 2026 authenticated live dashboard shows recent inquiries and projects; the existing test project and its original inquiry open via the dashboard; no new records or mail. Main CI 51171777973 passed.
 
+### ADM-009.1: Project follow-up attention queue
+
+#### Task Description
+
+Extend the admin landing dashboard with a bounded read-only attention queue using the existing ADM-005 follow-up date and next action. Do not introduce reminders, statistics, schema changes, or communication side effects.
+
+#### User Story
+
+> As an administrator, I want overdue and soon-due project follow-ups visible immediately so that I can open the corresponding project and decide the next action without searching through the board.
+
+#### Acceptance Criteria
+
+- Prioritize overdue projects and separately show today plus the next seven calendar days in Europe/Tallinn. Closed statuses (completed, archived, rejected) are excluded; delivered and on-hold projects can still require an explicit scheduled follow-up.
+- Each query requests six rows in deterministic due-date/id order; show at most five and explicitly indicate additional records, never claim a complete count.
+- Distinguish an unavailable source from an empty list; reject invalid or contradictory dates and preserve the existing recent-project/inquiry panels and navigation.
+- Every displayed project links to its existing detail route. Server-only, current authenticated administrator role, minimal projection, escaped text, no-store/noindex response; no new schema, writes, contact fields, mail, payment, or provider call.
+
+#### Definition of Done
+
+- The actual admin dashboard renders the new panels before recent work; desktop and 390 px mobile are readable without horizontal overflow.
+- Synthetic role-gate, exact query shape, timezone/date, invalid/closed row, bounded overflow, partial failure, empty and escaped-content tests pass; lint, format, type check and build pass.
+- Exact hosted CI succeeds and separately authorized production read-only smoke verifies existing admin access and data without mutating projects. Local verification alone does not close this task.
+
+**EST:** 2 SP
+
+**RT:** Local implementation and focused testing completed; exact hosted CI and production acceptance pending.
+
+**QA:** Local candidate verification (26 Dec): 20/20 targeted tests passed (12 HTTP/role/date/response checks and 8 actual Chromium desktop/390 px browser checks). Includes Tallinn midnight/DST/leap boundaries, strict query shape, closed/invalid data rejection, concurrent conflicting dates, bounded overflow, partial outage and genuine empty, escaped action/title, no-store/noindex and project navigation. Synthetic upstream only; no real records read. Hosted CI and production acceptance pending.
+
+- [ ] Task ID: ADM-009.1
+
 ## Immediate Next Steps
 
-### Current delivery checkpoint — 23 Dec 2026
+### Current delivery checkpoint — 26 Dec 2026
 
 The August audit and the December 19 continuation review above are historical checkpoints. Current internal v1 delivery is recorded by the individual task acceptance entries.
 
@@ -709,6 +740,8 @@ The August audit and the December 19 continuation review above are historical ch
 - **ADM-006 — automated reply routing gate (24 Dec 2026):** The local envelope and durable replay feasibility proofs are merged through [#108](https://github.com/pikkst/Eventnexus.eu/pull/108); real SMTP redelivery, sender-domain evidence, storage access/retention and routing isolation are unverified. See the [direct-MX acceptance runbook](adm006-direct-mx-acceptance.md) for the read-only DNS checkpoint, the documented Cloudflare first-header trust boundary, the domain-not-mailbox authentication limit, the offline proof matrix and separately owner-gated operational sequence. The current apex MX belongs to the existing receiving service; independent Cloudflare subdomain onboarding without apex changes is unproven. A separate unused apex is only a conditional internal test candidate, not an approved configuration. Do not grant the shared-account receiving key, use header-only recipient evidence or hash raw MIME as a production retry identity. Keep current Resend outgoing/signed receipts, manual fallback, disabled automated inbound and disabled customer-send unchanged. The offline strict direct-MX and one-shot metadata lifecycle fixtures passed; a suitable smoke-only parser, owner-approved isolated route and one real sender-domain evidence test remain separate next gates. No infrastructure, DNS, production data or mail changes.
 - **ADM-006 - separate apex preflight (24 Dec 2026):** #110 is merged at `a1c162da07637820887862cd42ca26ffcf2440f5`; main CI 51471139538 passed all three jobs. The owner confirmed rootwise.site is unused for mail and authorized needed isolated test configuration changes. Both authoritative nameservers returned no MX or apex SPF records; preserve existing website DNS and verification records. Account-level routing/catch-all/plan and exact DNS additions are not yet verified: the Cloudflare dashboard remains at sign-in and existing CLI authorization could not complete the read-only request. No settings, DNS, Workers, provider access, data or mail changed. Preserve the existing EventNexus and Krunditark mail services; perform the remaining read-only preflight and review the isolated smoke-only candidate before provisioning.
 - **ADM-006 - isolated smoke Worker candidate:** The dedicated inert configuration, bounded single-message handler and private SQLite marker are implemented and five local synthetic suites passed (65/65 including previous proof suites). Wrangler dry-run passed with only the isolated binding and blank disabled configuration. Exact hosted CI, account-level DNS/routing/plan preflight, reviewed configuration, live one-message acceptance and cleanup remain open. No route, DNS, production or mail change.
+- **ADM-006 current isolated routing checkpoint (26 Dec 2026; supersedes earlier preflight-only notes):** [#111](https://github.com/pikkst/Eventnexus.eu/pull/111) merged with canonical main CI 51489546260 green. The owner-approved isolated rootwise.site routing exploration progressed to one authorized test message, which returned terminal recipient rejection (SMTP 550 5.1.1). Subsequent dashboard verification reported the domain's Email Routing enabled, but the exact test routing rule and catch-all remained disabled. No second message or automated inbound activation followed; no real inbound acceptance, recipient isolation or sender authentication was established. Preserve EventNexus apex mail, Reply-To and current outgoing/receipt configuration. Keep automated inbound disabled; any further live route/test requires separate authorization.
+- **PAY-001 verified checkpoint (26 Dec 2026):** [#124](https://github.com/pikkst/Eventnexus.eu/pull/124) merged exact main `2272cf8105a0eac43dd03847f42bb1b92f6f9d26`; [canonical CI 51826054774](https://github.com/pikkst/Eventnexus.eu/actions/runs/51826054774) succeeded in all three jobs. Dedicated atomic six-source release planner and strict historical ledger matching are verified in isolated CI. Read-only hosted metadata showed the expected 16 historical entries and no billing schema. Direct restricted CLI production authentication remained unverified even though native synthetic TLS and exact dry-run passed; temporary role was revoked and removed. Encrypted backup tooling and synthetic restore worked locally, but the owner credential prompt was cancelled before submission: no production backup or full restore, migration, owner provisioning, billing feature enablement, issuance or payment. Keep production release blocked pending verified direct access, encrypted backup/recovery and separate authorization. Automated inbound mail remains independently blocked pending isolated recipient/authentication evidence; preserve existing mail.
 - **Future service payments:** Phase 4 planning remains open until the first actual paid service product, currency, invoicing/tax treatment, refund rules and fulfillment or milestone acceptance are defined. Then compare a hosted checkout with invoice-based payment, including actual processing fees, supported markets, signed webhook verification, durable settlement/idempotency and refund reconciliation. This is planning only: do not create an account, choose a paid plan, enable checkout, collect funds, or implement marketplace escrow as part of the internal admin v1.
 
 Continue to update `task.md` and `project-memory.md` with verified decisions, and use the [content review checklist](content-review-checklist.md) for future public-content changes.
