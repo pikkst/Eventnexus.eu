@@ -1,4 +1,6 @@
 ---
+import ProjectQuoteDraftComposer from '../../../components/ProjectQuoteDraftComposer.astro';
+import { quoteDraftWriteEnabled } from '../../../lib/admin/project-quote-write';
 import ProjectQuoteDraftPanel from '../../../components/ProjectQuoteDraftPanel.astro';
 import { readProjectQuoteDrafts } from '../../../lib/admin/project-quote-drafts';
 import ProjectManualReply from '../../../components/ProjectManualReply.astro';
@@ -67,6 +69,12 @@ const manualReplies =
 const quoteDraftPanel = project
   ? await readProjectQuoteDrafts(admin, project.id, project.lead?.id ?? null)
   : null;
+const quoteExpectedVersion =
+  quoteDraftPanel?.kind === 'ok'
+    ? (quoteDraftPanel.history[0]?.version ?? 0)
+    : null;
+const quoteComposerEnabled =
+  quoteDraftWriteEnabled(process.env) && !!project?.lead?.id;
 const history = result.kind === 'ok' ? result.history : null;
 const testGate =
   process.env.SUPABASE_MOCK_MODE === 'true'
@@ -372,6 +380,29 @@ if (lead) {
             {quoteDraftPanel && (
               <ProjectQuoteDraftPanel panel={quoteDraftPanel} />
             )}
+            {quoteComposerEnabled &&
+              project?.lead?.id &&
+              (quoteExpectedVersion !== null && quoteExpectedVersion <= 9999 ? (
+                <ProjectQuoteDraftComposer
+                  projectId={project.id}
+                  leadId={project.lead.id}
+                  expectedVersion={quoteExpectedVersion}
+                />
+              ) : (
+                <section
+                  aria-label="Internal quote preparation"
+                  class="min-w-0 rounded border border-slate-200 bg-white p-5"
+                >
+                  <h2 class="text-lg font-semibold">
+                    Internal quote preparation unavailable
+                  </h2>
+                  <p class="mt-2 text-sm text-slate-700">
+                    A current, authorized draft history is required before
+                    preparing a new version. Review may be pending. No new draft
+                    can be prepared here.
+                  </p>
+                </section>
+              ))}
             <section
               id="communication-history"
               class="rounded border border-slate-200 bg-white p-5"
