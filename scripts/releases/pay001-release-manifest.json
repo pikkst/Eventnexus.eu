@@ -1,0 +1,301 @@
+{
+  "schema_version": 1,
+  "project_ref": "yzsoczlghgcqitevamfo",
+  "direct_db_host": "db.yzsoczlghgcqitevamfo.supabase.co",
+  "database": "postgres",
+  "historical": [
+    {
+      "version": "20260801144500",
+      "name": "m003_foundation"
+    },
+    {
+      "version": "20260801150000",
+      "name": "m003_data_api_grants"
+    },
+    {
+      "version": "20260801151000",
+      "name": "m003_workflow_rls"
+    },
+    {
+      "version": "20260807143000",
+      "name": "m005_application_foundation"
+    },
+    {
+      "version": "202608130001",
+      "name": "create_projects"
+    },
+    {
+      "version": "202608130002",
+      "name": "create_project_messages"
+    },
+    {
+      "version": "202608130003",
+      "name": "add_project_messages_updated_at"
+    },
+    {
+      "version": "20261219143700",
+      "name": "restrict_admin_project_tables"
+    },
+    {
+      "version": "20261221161701",
+      "name": "adm006_project_message_draft"
+    },
+    {
+      "version": "20261221174421",
+      "name": "adm006_project_message_delivery_lease"
+    },
+    {
+      "version": "20261222173820",
+      "name": "admin_project_status_audit"
+    },
+    {
+      "version": "20261222173824",
+      "name": "adm006_project_message_delivery_receipts"
+    },
+    {
+      "version": "20261222173828",
+      "name": "adm006_customer_send_confirmation"
+    },
+    {
+      "version": "20261222173849",
+      "name": "adm002_server_only_admin_profiles"
+    },
+    {
+      "version": "20261222230004",
+      "name": "adm005_project_tracking"
+    },
+    {
+      "version": "20261223164831",
+      "name": "adm006_manual_project_replies"
+    }
+  ],
+  "prerequisites": {
+    "columns": [
+      ["profiles", "created_at", "timestamp with time zone", true, true],
+      ["profiles", "email", "text", false, true],
+      ["profiles", "full_name", "text", false, true],
+      ["profiles", "id", "uuid", true, true],
+      ["profiles", "role", "text", true, true],
+      ["profiles", "updated_at", "timestamp with time zone", true, true],
+      ["project_leads", "budget_range", "text", false, true],
+      ["project_leads", "company_name", "text", false, true],
+      ["project_leads", "created_at", "timestamp with time zone", true, true],
+      ["project_leads", "desired_outcome", "text", false, true],
+      ["project_leads", "email", "text", true, true],
+      ["project_leads", "existing_brand_assets", "text", false, true],
+      ["project_leads", "existing_domain", "text", false, true],
+      ["project_leads", "existing_repo", "text", false, true],
+      ["project_leads", "existing_url", "text", false, true],
+      ["project_leads", "extra_notes", "text", false, true],
+      ["project_leads", "full_name", "text", true, true],
+      ["project_leads", "id", "uuid", true, true],
+      ["project_leads", "idea_description", "text", true, true],
+      ["project_leads", "integrations", "text[]", true, true],
+      ["project_leads", "lead_score", "integer", true, true],
+      ["project_leads", "phone_or_channel", "text", false, true],
+      ["project_leads", "problem_to_solve", "text", false, true],
+      ["project_leads", "project_status", "text", false, true],
+      ["project_leads", "project_title", "text", false, true],
+      ["project_leads", "project_type", "text", true, true],
+      ["project_leads", "region", "text", false, true],
+      ["project_leads", "required_features", "text[]", true, true],
+      ["project_leads", "status", "text", true, true],
+      ["project_leads", "target_users", "text", false, true],
+      ["project_leads", "technical_needs", "text[]", true, true],
+      ["project_leads", "timeline", "text", false, true],
+      ["project_leads", "updated_at", "timestamp with time zone", true, true],
+      ["project_manual_replies", "body", "text", true, true],
+      ["project_manual_replies", "id", "uuid", true, true],
+      ["project_manual_replies", "lead_id", "uuid", true, true],
+      ["project_manual_replies", "project_id", "uuid", true, true],
+      ["project_manual_replies", "received_date", "date", true, true],
+      [
+        "project_manual_replies",
+        "recorded_at",
+        "timestamp with time zone",
+        true,
+        true
+      ],
+      ["project_manual_replies", "recorded_by", "uuid", true, true],
+      ["project_manual_replies", "reported_recipient", "text", true, true],
+      ["project_manual_replies", "reported_sender", "text", true, true],
+      ["project_manual_replies", "subject", "text", true, true],
+      ["project_messages", "body", "text", true, true],
+      [
+        "project_messages",
+        "created_at",
+        "timestamp with time zone",
+        true,
+        true
+      ],
+      ["project_messages", "customer_delivery_eligible", "boolean", true, true],
+      ["project_messages", "draft_admin_id", "uuid", false, true],
+      ["project_messages", "draft_lead_id", "uuid", false, true],
+      ["project_messages", "email_error", "text", false, true],
+      [
+        "project_messages",
+        "email_sent_at",
+        "timestamp with time zone",
+        false,
+        true
+      ],
+      ["project_messages", "id", "uuid", true, true],
+      ["project_messages", "message_type", "text", true, true],
+      ["project_messages", "project_id", "uuid", true, true],
+      ["project_messages", "sender_email", "text", true, true],
+      ["project_messages", "sender_type", "text", true, true],
+      ["project_messages", "sent_via_email", "boolean", true, true],
+      ["project_messages", "subject", "text", true, true],
+      [
+        "project_messages",
+        "updated_at",
+        "timestamp with time zone",
+        true,
+        true
+      ],
+      ["projects", "admin_notes", "text", false, true],
+      ["projects", "assigned_admin_id", "uuid", false, true],
+      ["projects", "created_at", "timestamp with time zone", true, true],
+      ["projects", "follow_up_date", "date", false, true],
+      ["projects", "id", "uuid", true, true],
+      ["projects", "lead_id", "uuid", false, true],
+      ["projects", "lead_score", "integer", true, true],
+      ["projects", "next_action", "text", false, true],
+      ["projects", "project_value_estimate", "numeric(12,2)", false, true],
+      ["projects", "status", "text", true, true],
+      ["projects", "status_revision", "integer", true, true],
+      ["projects", "tracking_revision", "integer", true, true],
+      ["projects", "updated_at", "timestamp with time zone", true, true]
+    ],
+    "privileges": [
+      ["profiles", "anon", []],
+      ["profiles", "authenticated", []],
+      [
+        "profiles",
+        "service_role",
+        [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ]
+      ],
+      ["project_leads", "anon", []],
+      ["project_leads", "authenticated", []],
+      [
+        "project_leads",
+        "service_role",
+        [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ]
+      ],
+      ["project_manual_replies", "anon", []],
+      ["project_manual_replies", "authenticated", []],
+      ["project_manual_replies", "service_role", ["SELECT", "INSERT"]],
+      ["project_messages", "anon", []],
+      ["project_messages", "authenticated", []],
+      [
+        "project_messages",
+        "service_role",
+        [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ]
+      ],
+      ["projects", "anon", []],
+      ["projects", "authenticated", []],
+      [
+        "projects",
+        "service_role",
+        [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ]
+      ]
+    ],
+    "constraints": [
+      [
+        "profiles",
+        "f",
+        "FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE"
+      ],
+      ["profiles", "p", "PRIMARY KEY (id)"],
+      ["project_leads", "p", "PRIMARY KEY (id)"],
+      [
+        "project_manual_replies",
+        "f",
+        "FOREIGN KEY (lead_id) REFERENCES project_leads(id) ON DELETE CASCADE"
+      ],
+      [
+        "project_manual_replies",
+        "f",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE"
+      ],
+      ["project_manual_replies", "p", "PRIMARY KEY (id)"],
+      [
+        "project_messages",
+        "f",
+        "FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE"
+      ],
+      ["project_messages", "p", "PRIMARY KEY (id)"],
+      [
+        "projects",
+        "f",
+        "FOREIGN KEY (assigned_admin_id) REFERENCES auth.users(id) ON DELETE SET NULL"
+      ],
+      [
+        "projects",
+        "f",
+        "FOREIGN KEY (lead_id) REFERENCES project_leads(id) ON DELETE SET NULL"
+      ],
+      ["projects", "p", "PRIMARY KEY (id)"],
+      ["projects", "u", "UNIQUE (lead_id)"]
+    ]
+  },
+  "bundle_sha256": "1c67c0689055d205b7b99802de228f2e208ec73babd3e516034db959c709882a",
+  "sources": [
+    [
+      "20261224062708_pay001_private_quote_drafts.sql",
+      "a28ad3d7b373cb40e6c4c5892926a81fd7226bed941a42e91677094a8c9772c3"
+    ],
+    [
+      "20261224161334_pay001_lead_cleanup_guard.sql",
+      "96e737a6b73e7a01c97b8c7389f26892c38862b139819d7f899de517eafca3ab"
+    ],
+    [
+      "20261225003000_pay001_private_quote_read_gate.sql",
+      "02dca87ae84ae63b393ac079bc7d3d5e7aef6af7504ca097c50a01cc0643f61b"
+    ],
+    [
+      "20261225030500_pay001_generation_fenced_quote_writer.sql",
+      "af4d5a5b817677df845e6a25e9ba0d6100d47a6a91b40545a31e933afa59ecec"
+    ],
+    [
+      "20261225053000_pay001_owner_commercial_confirmation.sql",
+      "6a743b560d1115b6ed1c47315eeaaf91d7c4a74548b52f0f5301eda0a1398ca8"
+    ],
+    [
+      "20261225071000_pay001_owner_working_quote_lane.sql",
+      "ed92c226baf47aa75560cc8602e2ebd50eb7afc755abef3d290bd0f3ac9515fa"
+    ]
+  ]
+}

@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,6 +22,7 @@ from pay001_durable_writer_concurrency import verify_durable_writer_concurrency
 from pay001_owner_confirmation_concurrency import verify_owner_confirmation_concurrency
 from pay001_working_lane_concurrency import verify_working_lane_concurrency
 from pay001_atomic_bundle import verify_atomic_bundle
+from pay001_release_acceptance import verify_release_acceptance
 
 ROOT = Path(__file__).resolve().parent
 PROOF_BLOB = "f38ad93b18523849489fa9093e636dddaed723ab"
@@ -78,6 +80,7 @@ if INJECT_FAILURE not in ("", "after_writer_lock"):
 DDL, MIGRATIONS = sources()
 RUN = uuid.uuid4().hex
 DB = "eventnexus_pay001_purge_" + RUN
+RELEASE_DB = "eventnexus_pay001_purge_" + uuid.uuid4().hex
 ENV = {key: val for key, val in os.environ.items() if not key.startswith("PG")}
 ENV.update({
     "PGPASSWORD": "postgres",
@@ -87,7 +90,7 @@ ENV.update({
 
 
 def argv(db):
-    if db not in ("postgres", DB):
+    if db not in ("postgres", DB, RELEASE_DB):
         raise RuntimeError("Invalid fixture database")
     return ["psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "54330", "-U", "postgres", "-d", db]
 
@@ -111,10 +114,10 @@ class Session:
         threading.Thread(target=self._read, daemon=True).start()
         try:
             self.pid = int(self.execute("SELECT pg_backend_pid();"))
-            if db == DB:
+            if db in (DB, RELEASE_DB):
                 verify(base_sql("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE "
                                 f"pid={self.pid} AND application_name='{self.name}' "
-                                f"AND datname='{DB}' AND usename='postgres');"), "t")
+                                f"AND datname='{db}' AND usename='postgres');"), "t")
         except BaseException:
             self.close()
             raise
@@ -247,6 +250,44 @@ sessions = []
 actor = uid()
 
 
+def setup_release_fixture():
+    # Separate unique, runner-owned database; existing concurrency proofs keep
+    # their original rollback-only setup and never see release ledger fixtures.
+    cli = shutil.which("supabase")
+    if not cli:
+        raise RuntimeError("Pinned Supabase CLI required for release acceptance")
+    verify(base_sql(f"SELECT count(*) FROM pg_database WHERE datname='{RELEASE_DB}';"), "0")
+    created_release = False
+    release_oid = None
+    try:
+        base_sql(f'CREATE DATABASE "{RELEASE_DB}" TEMPLATE template0;')
+        created_release = True
+        release_oid = int(base_sql(f"SELECT oid FROM pg_database WHERE datname='{RELEASE_DB}' AND pg_get_userbyid(datdba)='postgres';"))
+        probe = Session(RELEASE_DB)
+        try:
+            verify(probe.execute("SELECT current_database();"), RELEASE_DB)
+        finally:
+            probe.close()
+        def execute(statement):
+            return sql(statement, RELEASE_DB)
+        def read(statement):
+            return execute("BEGIN READ ONLY; SET LOCAL search_path=public,pg_catalog; " + statement + " COMMIT;")
+        execute("CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY,email text); "
+                "CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL STABLE AS $$ SELECT NULL::uuid $$; "
+                "GRANT USAGE ON SCHEMA public,auth TO anon,authenticated,service_role; "
+                "GRANT SELECT ON auth.users TO service_role;")
+        for path in MIGRATIONS[:-6]:
+            if "adm006_inbound_review" not in path.name:
+                subprocess.run(argv(RELEASE_DB) + ["-f", str(path)], env=ENV, text=True,
+                               capture_output=True, check=True, timeout=25)
+        verify_release_acceptance(execute, read, RELEASE_DB, release_oid, cli)
+    finally:
+        if created_release:
+            verify(base_sql(f"SELECT oid FROM pg_database WHERE datname='{RELEASE_DB}' AND pg_get_userbyid(datdba)='postgres';"), str(release_oid))
+            base_sql(f'DROP DATABASE "{RELEASE_DB}";')
+        verify(base_sql(f"SELECT count(*) FROM pg_database WHERE datname='{RELEASE_DB}';"), "0")
+
+
 def setup_database():
     global created, db_oid
     # A fresh template0 clone avoids taking a lock on the running Supabase
@@ -353,6 +394,7 @@ class Case:
 
 
 try:
+    setup_release_fixture()
     setup_database()
     holder = Session()
     sessions.append(holder)
