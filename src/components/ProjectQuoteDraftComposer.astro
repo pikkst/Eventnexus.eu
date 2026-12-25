@@ -3,8 +3,9 @@ interface Props {
   projectId: string;
   leadId: string;
   expectedVersion: number;
+  working?: boolean;
 }
-const { projectId, leadId, expectedVersion } = Astro.props;
+const { projectId, leadId, expectedVersion, working = false } = Astro.props;
 ---
 
 <section
@@ -20,11 +21,15 @@ const { projectId, leadId, expectedVersion } = Astro.props;
   </h2>
   <p class="mt-2 text-sm text-slate-700">
     Prepare version {expectedVersion + 1} in EUR. This records an immutable, unissued
-    internal draft for independent review. It does not approve or issue a quote, create
-    an invoice or payment request, or send an email.
+    internal draft for {
+      working
+        ? 'owner commercial acknowledgement (legal classification remains unknown)'
+        : 'independent review'
+    }. It does not approve or issue a quote, create an invoice or payment
+    request, or send an email.
   </p>
   <eventnexus-quote-composer
-    data-action={`/admin/projects/${projectId}/quote-draft-write`}
+    data-action={`/admin/projects/${projectId}/${working ? 'quote-working' : 'quote-draft-write'}`}
     data-lead-id={leadId}
     data-expected-version={expectedVersion}
     class="mt-4 block min-w-0"

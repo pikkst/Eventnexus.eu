@@ -1,0 +1,169 @@
+---
+import type { WorkingPanel } from '../lib/admin/project-quote-working';
+import ProjectQuoteDraftComposer from './ProjectQuoteDraftComposer.astro';
+import ProjectQuoteOwnerConfirmation from './ProjectQuoteOwnerConfirmation.astro';
+interface Props {
+  projectId: string;
+  leadId: string;
+  panel: WorkingPanel;
+}
+const { projectId, leadId, panel } = Astro.props;
+---
+
+<section
+  aria-label="Owner internal quote workspace"
+  class="min-w-0 space-y-4 rounded border border-slate-200 bg-white p-5"
+>
+  <h2 class="text-lg font-semibold">Owner internal quote workspace</h2>
+  <p class="text-sm text-slate-700">
+    Internal application-origin drafts only. Commercial acknowledgement does not
+    determine legal retention or external disclosure. No quote is issued and no
+    invoice, payment or email is created.
+  </p>
+  {
+    panel.kind === 'eligible' ? (
+      <eventnexus-working-admission
+        data-action={`/admin/projects/${projectId}/quote-working`}
+        data-lead={leadId}
+        data-binding={panel.admissionBinding}
+        class="block"
+      >
+        <label class="flex items-start gap-2 text-sm">
+          <input type="checkbox" disabled /> Open an internal-only workspace for
+          this exact new project.
+        </label>
+        <button
+          type="button"
+          disabled
+          class="mt-3 rounded bg-primary px-4 py-2 text-white disabled:opacity-50"
+        >
+          Open quote workspace
+        </button>
+        <p
+          role="status"
+          aria-live="polite"
+          class="mt-3 text-sm text-slate-700"
+        />
+      </eventnexus-working-admission>
+    ) : panel.kind === 'empty' ? (
+      <ProjectQuoteDraftComposer
+        projectId={projectId}
+        leadId={leadId}
+        expectedVersion={0}
+        working
+      />
+    ) : (
+      <div class="min-w-0 space-y-4">
+        <ProjectQuoteOwnerConfirmation
+          projectId={projectId}
+          leadId={leadId}
+          panel={panel}
+          working
+        />
+        {panel.kind === 'confirmed' && 9999 >= panel.version && (
+          <ProjectQuoteDraftComposer
+            projectId={projectId}
+            leadId={leadId}
+            expectedVersion={panel.version}
+            working
+          />
+        )}
+      </div>
+    )
+  }
+</section>
+<script>
+  class WorkingAdmission extends HTMLElement {
+    connectedCallback() {
+      const check = this.querySelector('input'),
+        button = this.querySelector('button'),
+        status = this.querySelector('[role="status"]');
+      const { action, lead, binding } = this.dataset;
+      if (
+        !check ||
+        !button ||
+        !status ||
+        !action ||
+        !lead ||
+        !binding ||
+        button.dataset.bound ||
+        !/^\/admin\/projects\/[\da-f-]{36}\/quote-working$/i.test(action)
+      )
+        return;
+      button.dataset.bound = 'true';
+      check.disabled = false;
+      check.checked = false;
+      let busy = false,
+        done = false;
+      check.onchange = () => {
+        button.disabled = busy || done || !check.checked;
+      };
+      window.addEventListener(
+        'pagehide',
+        () => {
+          done = true;
+          check.checked = false;
+          check.disabled = button.disabled = true;
+        },
+        { once: true }
+      );
+      button.onclick = async () => {
+        if (busy || done || !check.checked) return;
+        busy = check.disabled = button.disabled = true;
+        status.textContent = 'Opening the exact internal workspace…';
+        try {
+          const reply = await fetch(action, {
+            method: 'POST',
+            mode: 'same-origin',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            redirect: 'error',
+            signal: AbortSignal.timeout(20000),
+            body: new URLSearchParams({
+              action: 'admit',
+              leadId: lead,
+              admissionBinding: binding,
+              admission: 'internal-working-only',
+            }),
+          });
+          const result = await reply.json();
+          if (done) return;
+          if (
+            reply.status === 200 &&
+            result &&
+            Object.keys(result).length === 1 &&
+            result.kind === 'admitted'
+          ) {
+            done = true;
+            status.textContent =
+              'Workspace opened. Reload this project to begin.';
+          } else if (
+            [400, 403, 404, 409].includes(reply.status) &&
+            result &&
+            Object.keys(result).length === 1 &&
+            ['invalid', 'forbidden', 'not_found', 'stale'].includes(result.kind)
+          ) {
+            done = true;
+            status.textContent =
+              'This exact workspace is no longer available. Reload the project.';
+          } else {
+            status.textContent =
+              'Opening is not confirmed. Retry this exact request or reload the project.';
+            button.textContent = 'Retry exact workspace opening';
+          }
+        } catch {
+          if (!done) {
+            status.textContent =
+              'Opening is not confirmed. Retry this exact request or reload the project.';
+            button.textContent = 'Retry exact workspace opening';
+          }
+        } finally {
+          busy = false;
+          button.disabled = done;
+        }
+      };
+    }
+  }
+  if (!customElements.get('eventnexus-working-admission'))
+    customElements.define('eventnexus-working-admission', WorkingAdmission);
+</script>

@@ -74,7 +74,9 @@ export function mountQuoteComposer(root: HTMLElement) {
     !uuid.test(leadId) ||
     !rawVersion ||
     !/^(0|[1-9][0-9]{0,3})$/.test(rawVersion) ||
-    !/^\/admin\/projects\/[\da-f-]{36}\/quote-draft-write$/i.test(action) ||
+    !/^\/admin\/projects\/[\da-f-]{36}\/(?:quote-draft-write|quote-working)$/i.test(
+      action
+    ) ||
     root.dataset.bound
   )
     return;
@@ -195,7 +197,7 @@ export function mountQuoteComposer(root: HTMLElement) {
       if (abandoned) return;
       if (result.kind === 'saved') {
         finish(
-          `Internal draft version ${result.version} saved for independent review. It will remain unavailable until reviewed. No quote issued and no email sent.`
+          `Internal draft version ${result.version} saved for ${action.endsWith('/quote-working') ? 'owner commercial acknowledgement. Reload this project to review; legal classification remains unknown.' : 'independent review. It will remain unavailable until reviewed.'} No quote issued and no email sent.`
         );
       } else if (result.kind === 'stopped') {
         // If a prior response was lost, even a later stale rejection cannot prove

@@ -189,3 +189,11 @@ jobs:
           EVENTNEXUS_TEST_QUOTE_WRITE: '1'
           EVENTNEXUS_TEST_QUOTE_OWNER_CONFIRM: '1'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'owner commercial confirmation'
+
+      - name: Verify the opt-in owner-only internal working lane
+        env:
+          EVENTNEXUS_TEST_QUOTE_READ: '1'
+          EVENTNEXUS_TEST_QUOTE_WRITE: '1'
+          EVENTNEXUS_TEST_QUOTE_OWNER_CONFIRM: '1'
+          EVENTNEXUS_TEST_QUOTE_WORKING: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'owner working quote lane'
