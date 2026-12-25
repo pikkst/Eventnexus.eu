@@ -185,3 +185,8 @@ jobs:
         env:
           EVENTNEXUS_TEST_MANUAL_REPLY: '1'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'manual reply is opt-in'
+
+      - name: Verify the opt-in internal quote draft read path
+        env:
+          EVENTNEXUS_TEST_QUOTE_READ: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft read stays disabled or uses verified admin'
