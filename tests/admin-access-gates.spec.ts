@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 test.describe.configure({ mode: 'default' });
 
@@ -927,24 +927,61 @@ test('project detail renders contact, scope, assets and saved history, with no e
   ).toBe(true);
 });
 
+const quoteFixture = (long = false) => ({
+  kind: 'ok',
+  history: [
+    {
+      version: 1,
+      totalMinor: '999999999999',
+      recordedAt: '2026-12-24T11:00:00.000Z',
+    },
+  ],
+  hasMore: false,
+  latestScope:
+    '<script>quote-fixture</script>' + (long ? 'x'.repeat(1000) : ''),
+});
+const quoteReadCases = [
+  { title: 'revoked administrator', result: { kind: 'forbidden' } },
+  { title: 'unavailable binding', result: { kind: 'unavailable' } },
+  { title: 'missing project', result: { kind: 'not_found' } },
+  {
+    title: 'malformed projection',
+    result: {
+      kind: 'ok',
+      history: [],
+      hasMore: false,
+      latestScope: null,
+      actor: id,
+    },
+  },
+  { title: 'RPC failure', result: { kind: 'unavailable' }, fail: true },
+  {
+    title: 'valid empty generation',
+    result: { kind: 'ok', history: [], hasMore: false, latestScope: null },
+    empty: true,
+  },
+] as const;
+const quoteReadExpected = {
+  p_actor_id: id,
+  p_project_id: id,
+  p_expected_lead_id: fixtureLead.id,
+};
+const quoteUnavailable = 'Internal quote draft history is unavailable.';
+const quoteEmpty = 'No internal quote drafts recorded.';
+const quoteAmount = '€9,999,999,999.99';
+function resetQuoteReadFixture() {
+  quoteReadResult = { kind: 'unavailable' };
+  quoteReadFail = false;
+  quoteReadRequests = [];
+}
+
 test('quote draft read stays disabled or uses verified admin over actual SSR HTTP', async ({
   request,
 }) => {
   const path = base + '/admin/projects/' + id;
-  quoteReadRequests = [];
-  quoteReadFail = false;
-  quoteReadResult = {
-    kind: 'ok',
-    history: [
-      {
-        version: 1,
-        totalMinor: '999999999999',
-        recordedAt: '2026-12-24T11:00:00.000Z',
-      },
-    ],
-    hasMore: false,
-    latestScope: '<script>quote-fixture</script>',
-  };
+  const forgedPath = path + '?actor=forged&lead=forged&generation=forged';
+  resetQuoteReadFixture();
+  quoteReadResult = quoteFixture();
   try {
     expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(302);
     expect(
@@ -953,14 +990,11 @@ test('quote draft read stays disabled or uses verified admin over actual SSR HTT
           headers: { Cookie: cookie('member') },
           maxRedirects: 0,
         })
-      ).status(),
-      JSON.stringify(calls.slice(-10))
+      ).status()
     ).toBe(403);
     expect(quoteReadRequests).toEqual([]);
     const adminHeaders = { Cookie: cookie('admin') };
-    const result = await request.get(path + '?actor=forged&lead=forged', {
-      headers: adminHeaders,
-    });
+    const result = await request.get(forgedPath, { headers: adminHeaders });
     expect(result.status()).toBe(200);
     expect(result.headers()['cache-control']).toBe('no-store');
     expect(result.headers()['x-robots-tag']).toBe('noindex');
@@ -974,27 +1008,27 @@ test('quote draft read stays disabled or uses verified admin over actual SSR HTT
     expect(html).toContain('Internal quote drafts');
     expect(html).toContain('&lt;script&gt;quote-fixture&lt;/script&gt;');
     expect(html).not.toContain('<script>quote-fixture</script>');
-    expect(html).toContain('€9,999,999,999.99');
-    expect(quoteReadRequests).toEqual([
-      { p_actor_id: id, p_project_id: id, p_expected_lead_id: fixtureLead.id },
-    ]);
-    quoteReadResult = { kind: 'forbidden' };
-    const denied = await request.get(path, { headers: adminHeaders });
-    expect(await denied.text()).toContain(
-      'Internal quote draft history is unavailable.'
-    );
-    expect(await denied.text()).not.toContain('quote-fixture');
-    quoteReadFail = true;
-    const failed = await request.get(path, { headers: adminHeaders });
-    expect(await failed.text()).toContain(
-      'Internal quote draft history is unavailable.'
-    );
+    expect(html).toContain(quoteAmount);
+    expect(quoteReadRequests).toEqual([quoteReadExpected]);
   } finally {
-    quoteReadResult = { kind: 'unavailable' };
-    quoteReadFail = false;
-    quoteReadRequests = [];
+    resetQuoteReadFixture();
   }
 });
+
+async function guardQuoteBrowser(page: Page, context: BrowserContext) {
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  if (test.info().project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  const unexpected: string[] = [];
+  await page.route('**/*', (route) => {
+    if (new URL(route.request().url()).origin === base) return route.continue();
+    unexpected.push(route.request().url());
+    return route.abort();
+  });
+  return unexpected;
+}
 
 test('quote draft read stays disabled or uses verified admin and current lead', async ({
   context,
@@ -1002,20 +1036,8 @@ test('quote draft read stays disabled or uses verified admin and current lead', 
   request,
 }) => {
   const path = base + '/admin/projects/' + id;
-  quoteReadRequests = [];
-  quoteReadResult = {
-    kind: 'ok',
-    history: [
-      {
-        version: 1,
-        totalMinor: '999999999999',
-        recordedAt: '2026-12-24T11:00:00.000Z',
-      },
-    ],
-    hasMore: false,
-    latestScope: '<script>quote-fixture</script>' + 'x'.repeat(1000),
-  };
-  quoteReadFail = false;
+  resetQuoteReadFixture();
+  quoteReadResult = quoteFixture(true);
   try {
     expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(302);
     expect(
@@ -1024,21 +1046,10 @@ test('quote draft read stays disabled or uses verified admin and current lead', 
           headers: { Cookie: cookie('member') },
           maxRedirects: 0,
         })
-      ).status(),
-      JSON.stringify(calls.slice(-10))
+      ).status()
     ).toBe(403);
     expect(quoteReadRequests).toEqual([]);
-    await context.addCookies([
-      { name: 'sb-access-token', value: 'synthetic-admin', url: base },
-    ]);
-    await page.setViewportSize({ width: 390, height: 844 });
-    const unexpected: string[] = [];
-    await page.route('**/*', (route) => {
-      if (new URL(route.request().url()).origin === base)
-        return route.continue();
-      unexpected.push(route.request().url());
-      return route.abort();
-    });
+    const unexpected = await guardQuoteBrowser(page, context);
     const result = await page.goto(
       path + '?actor=forged&lead=forged&generation=forged',
       { waitUntil: 'domcontentloaded' }
@@ -1048,15 +1059,13 @@ test('quote draft read stays disabled or uses verified admin and current lead', 
     expect(result?.headers()['x-robots-tag']).toBe('noindex');
     const panel = page.getByRole('region', { name: 'Internal quote drafts' });
     if (!quoteReadConfigured) {
-      expect(unexpected).toEqual([]);
       await expect(panel).toHaveCount(0);
       expect(quoteReadRequests).toEqual([]);
+      expect(unexpected).toEqual([]);
       return;
     }
     await expect(panel).toBeVisible();
-    await expect(
-      panel.getByText('€9,999,999,999.99', { exact: true })
-    ).toBeVisible();
+    await expect(panel.getByText(quoteAmount, { exact: true })).toBeVisible();
     await expect(
       panel.getByText(/<script>quote-fixture<\/script>/)
     ).toBeVisible();
@@ -1066,46 +1075,97 @@ test('quote draft read stays disabled or uses verified admin and current lead', 
         () => document.documentElement.scrollWidth <= innerWidth
       )
     ).toBe(true);
-    expect(quoteReadRequests).toEqual([
-      { p_actor_id: id, p_project_id: id, p_expected_lead_id: fixtureLead.id },
-    ]);
+    expect(quoteReadRequests).toEqual([quoteReadExpected]);
     expect(await result?.text()).not.toContain('synthetic-server-key');
-    for (const rejected of [
-      { kind: 'forbidden' },
-      { kind: 'unavailable' },
-      { kind: 'not_found' },
-      { kind: 'ok', history: [], hasMore: false, latestScope: null, actor: id },
-    ]) {
-      quoteReadResult = rejected;
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(
-        panel.getByText('Internal quote draft history is unavailable.')
-      ).toBeVisible();
-      await expect(panel.getByText(/quote-fixture/)).toHaveCount(0);
-    }
-    quoteReadFail = true;
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(
-      panel.getByText('Internal quote draft history is unavailable.')
-    ).toBeVisible();
-    quoteReadFail = false;
-    quoteReadResult = {
-      kind: 'ok',
-      history: [],
-      hasMore: false,
-      latestScope: null,
-    };
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(
-      panel.getByText('No internal quote drafts recorded.')
-    ).toBeVisible();
     expect(unexpected).toEqual([]);
   } finally {
-    quoteReadResult = { kind: 'unavailable' };
-    quoteReadFail = false;
-    quoteReadRequests = [];
+    resetQuoteReadFixture();
   }
 });
+
+// Opt-in-only, independently budgeted acceptance for each state. The route
+// renders quote data server-side. First request the identical URL while a
+// positive snapshot is available, then change the stub and request it again:
+// every scenario independently proves no stale response. Finally navigate a
+// fresh browser once and assert the resulting DOM, without serial reloads
+// sharing the entire test's 30-second budget.
+if (quoteReadConfigured) {
+  for (const scenario of quoteReadCases) {
+    test(`quote draft read stays disabled or uses verified admin: ${scenario.title}`, async ({
+      context,
+      page,
+      request,
+    }) => {
+      resetQuoteReadFixture();
+      quoteReadResult = quoteFixture();
+      const path =
+        base +
+        '/admin/projects/' +
+        id +
+        '?actor=forged&lead=forged&generation=forged';
+      const headers = { Cookie: cookie('admin') };
+      try {
+        const previous = await request.get(path, { headers });
+        expect(previous.status()).toBe(200);
+        expect(previous.headers()['cache-control']).toBe('no-store');
+        const before = await previous.text();
+        expect(before).toContain('&lt;script&gt;quote-fixture&lt;/script&gt;');
+        expect(before).toContain(quoteAmount);
+        expect(quoteReadRequests).toEqual([quoteReadExpected]);
+
+        quoteReadResult = scenario.result;
+        quoteReadFail = 'fail' in scenario;
+        const changed = await request.get(path, { headers });
+        expect(changed.status()).toBe(200);
+        expect(changed.headers()['cache-control']).toBe('no-store');
+        expect(changed.headers()['x-robots-tag']).toBe('noindex');
+        const body = await changed.text();
+        const empty = 'empty' in scenario;
+        expect(body).toContain(empty ? quoteEmpty : quoteUnavailable);
+        expect(body).not.toContain(empty ? quoteUnavailable : quoteEmpty);
+        expect(body).not.toContain('quote-fixture');
+        expect(body).not.toContain(quoteAmount);
+        expect(body).not.toContain('synthetic-server-key');
+        expect(quoteReadRequests).toEqual([
+          quoteReadExpected,
+          quoteReadExpected,
+        ]);
+
+        const unexpected = await guardQuoteBrowser(page, context);
+        const response = await page.goto(path, {
+          waitUntil: 'domcontentloaded',
+        });
+        expect(response?.status()).toBe(200);
+        expect(response?.headers()['cache-control']).toBe('no-store');
+        expect(response?.headers()['x-robots-tag']).toBe('noindex');
+        const panel = page.getByRole('region', {
+          name: 'Internal quote drafts',
+        });
+        await expect(panel).toBeVisible();
+        await expect(
+          panel.getByText(empty ? quoteEmpty : quoteUnavailable)
+        ).toBeVisible();
+        await expect(
+          panel.getByText(empty ? quoteUnavailable : quoteEmpty)
+        ).toHaveCount(0);
+        await expect(panel.getByText(/quote-fixture/)).toHaveCount(0);
+        await expect(panel.getByText(quoteAmount, { exact: true })).toHaveCount(
+          0
+        );
+        await expect(panel.locator('script,form,button,a')).toHaveCount(0);
+        expect(quoteReadRequests).toEqual([
+          quoteReadExpected,
+          quoteReadExpected,
+          quoteReadExpected,
+        ]);
+        expect(await response?.text()).not.toContain('synthetic-server-key');
+        expect(unexpected).toEqual([]);
+      } finally {
+        resetQuoteReadFixture();
+      }
+    });
+  }
+}
 
 test('client composer previews safe text without sending or storing', async ({
   context,
