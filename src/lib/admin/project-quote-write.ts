@@ -91,7 +91,7 @@ const failure = (value: unknown): value is Failure =>
     'busy',
     'conflict',
   ].includes(value);
-function decodeWrite(value: unknown, input: Input): QuoteWriteResult {
+export function decodeWrite(value: unknown, input: Input): QuoteWriteResult {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     return { kind: 'unavailable' };
   const row = value as Record<string, unknown>;

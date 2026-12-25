@@ -18,6 +18,21 @@ hold status, issuance, actual deletion or accounting. The independent evidence
 and legal/accountant policy below remain separate. No real owner assignment
 or operational activation has been performed.
 
+## Owner decision: internal working revisions only (25 Dec 2026)
+
+The separately default-off working lane permits the currently provisioned owner
+to explicitly admit a coherent new/reviewed project/lead without prior
+admission, history or pending intent. Each immutable working draft has
+transactional application-origin evidence, remains legally unknown, and needs
+its own owner commercial acknowledgement before the next internal revision.
+Ordinary admins and previous normal writer/read/confirmation routes do not
+gain access. No historical enrollment or classification backfill, and a
+missing origin, stale owner epoch, hold, external fact, restriction or
+changed association denies. App origin proves only this application path;
+it does not establish external non-disclosure, acceptance, issuance or
+eligibility for deletion. The following legal/retention evidence workflow
+and accountant/owner decisions remain separate; no production activation.
+
 ## Recommended smallest operational workflow
 
 1. **Explicit named role provisioning.** The owner separately approves who acts

@@ -16,6 +16,17 @@ const customerSendConfigured =
   process.env.EVENTNEXUS_TEST_CUSTOMER_SEND === '1';
 const manualReplyConfigured = process.env.EVENTNEXUS_TEST_MANUAL_REPLY === '1';
 const quoteReadConfigured = process.env.EVENTNEXUS_TEST_QUOTE_READ === '1';
+const workingConfigured = process.env.EVENTNEXUS_TEST_QUOTE_WORKING === '1';
+const workingReadRpc = '/rest/v1/rpc/read_working_quote';
+const workingAdmitRpc = '/rest/v1/rpc/admit_working_quote';
+const workingMintRpc = '/rest/v1/rpc/mint_working_quote_intent';
+const workingSaveRpc = '/rest/v1/rpc/save_working_quote_draft';
+const workingConfirmRpc = '/rest/v1/rpc/confirm_working_quote_draft';
+const workingBinding = 'b'.repeat(64);
+let workingMode: 'eligible' | 'empty' | 'pending' | 'confirmed' | 'forbidden' =
+  'eligible';
+let workingVersion = 1;
+let workingCalls: { path: string; args: unknown }[] = [];
 const ownerConfirmConfigured =
   process.env.EVENTNEXUS_TEST_QUOTE_OWNER_CONFIRM === '1';
 const ownerReadRpc = '/rest/v1/rpc/read_owner_quote_confirmation';
@@ -189,6 +200,89 @@ const stub = createServer((req, res) => {
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
+  }
+  if (
+    [
+      workingReadRpc,
+      workingAdmitRpc,
+      workingMintRpc,
+      workingSaveRpc,
+      workingConfirmRpc,
+    ].includes(url.pathname)
+  ) {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      workingCalls.push({ path: url.pathname, args: row });
+      if (
+        row.p_actor_id !== id ||
+        row.p_project_id !== id ||
+        row.p_expected_lead_id !== fixtureLead.id ||
+        workingMode === 'forbidden'
+      )
+        return json({ kind: 'forbidden' });
+      if (url.pathname === workingReadRpc) {
+        if (workingMode === 'eligible')
+          return json({ kind: 'eligible', admissionBinding: workingBinding });
+        if (workingMode === 'empty') return json({ kind: 'empty' });
+        return json({
+          kind: workingMode,
+          version: workingVersion,
+          totalMinor: '125007',
+          scope: 'Synthetic <script>working-fixture</script>',
+          reviewBinding: ownerReviewBinding,
+        });
+      }
+      if (url.pathname === workingAdmitRpc) {
+        if (
+          row.p_admission_binding !== workingBinding ||
+          !['eligible', 'empty'].includes(workingMode)
+        )
+          return json({ kind: 'stale' });
+        workingMode = 'empty';
+        workingVersion = 0;
+        return json({ kind: 'admitted' });
+      }
+      if (url.pathname === workingConfirmRpc) {
+        if (
+          !['pending', 'confirmed'].includes(workingMode) ||
+          row.p_expected_version !== workingVersion ||
+          row.p_review_binding !== ownerReviewBinding
+        )
+          return json({ kind: 'stale' });
+        workingMode = 'confirmed';
+        return json({ kind: 'confirmed', version: workingVersion });
+      }
+      if (url.pathname === workingMintRpc) {
+        if (
+          !['empty', 'confirmed'].includes(workingMode) ||
+          row.p_expected_version !== workingVersion
+        )
+          return json({ kind: 'held' });
+        return json({ kind: 'minted', token: quoteToken });
+      }
+      if (url.pathname === workingSaveRpc) {
+        if (row.p_token !== quoteToken) return json({ kind: 'stale' });
+        if (
+          workingMode === 'pending' &&
+          row.p_expected_version === workingVersion - 1
+        )
+          return json({ kind: 'saved', version: workingVersion });
+        if (
+          !['empty', 'confirmed'].includes(workingMode) ||
+          row.p_expected_version !== workingVersion
+        )
+          return json({ kind: 'held' });
+        workingVersion += 1;
+        workingMode = 'pending';
+        return json({ kind: 'saved', version: workingVersion });
+      }
+      return json({ kind: 'unavailable' });
+    });
+    return;
   }
   if (url.pathname === ownerReadRpc || url.pathname === ownerConfirmRpc) {
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
@@ -733,6 +827,9 @@ test.beforeAll(async () => {
     PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-key',
     SUPABASE_MOCK_MODE: 'false',
+    EVENTNEXUS_PROJECT_QUOTE_WORKING_ENABLED: workingConfigured
+      ? 'true'
+      : 'false',
     EVENTNEXUS_PROJECT_QUOTE_OWNER_CONFIRM_ENABLED: ownerConfirmConfigured
       ? 'true'
       : 'false',
@@ -3224,4 +3321,230 @@ if (ownerConfirmConfigured && quoteReadConfigured && quoteWriteConfigured) {
       resetQuoteWriteFixture();
     }
   });
+}
+
+function resetWorkingFixture() {
+  workingMode = 'eligible';
+  workingVersion = 1;
+  workingCalls = [];
+  resetOwnerFixture();
+  ownerMode = 'forbidden';
+  resetQuoteReadFixture();
+}
+test('owner working quote lane requires all four flags and verified actor', async ({
+  request,
+}) => {
+  resetWorkingFixture();
+  const path = base + '/admin/projects/' + id;
+  try {
+    const headers = { Cookie: cookie('admin'), Origin: base };
+    const page = await request.get(path, { headers });
+    expect(page.status()).toBe(200);
+    const enabled =
+      workingConfigured &&
+      ownerConfirmConfigured &&
+      quoteReadConfigured &&
+      quoteWriteConfigured;
+    expect((await page.text()).includes('Owner internal quote workspace')).toBe(
+      enabled
+    );
+    const form = {
+      action: 'admit',
+      leadId: fixtureLead.id,
+      admissionBinding: workingBinding,
+      admission: 'internal-working-only',
+    };
+    const reply = await request.post(path + '/quote-working', {
+      form,
+      headers,
+    });
+    if (!enabled) {
+      expect(reply.status()).toBe(404);
+      expect(workingCalls).toEqual([]);
+    } else {
+      expect(reply.status()).toBe(200);
+      expect(await reply.json()).toEqual({ kind: 'admitted' });
+      expect(workingCalls.at(-1)).toEqual({
+        path: workingAdmitRpc,
+        args: {
+          p_actor_id: id,
+          p_project_id: id,
+          p_expected_lead_id: fixtureLead.id,
+          p_admission_binding: workingBinding,
+        },
+      });
+      workingCalls = [];
+      expect(
+        (
+          await request.post(path + '/quote-working', {
+            form: { ...form, actor: id },
+            headers,
+          })
+        ).status()
+      ).toBe(400);
+      expect(
+        (
+          await request.post(path + '/quote-working', {
+            form,
+            headers: { ...headers, Origin: 'https://example.test' },
+          })
+        ).status()
+      ).toBe(403);
+      expect(workingCalls).toEqual([]);
+    }
+  } finally {
+    resetWorkingFixture();
+  }
+});
+if (
+  workingConfigured &&
+  ownerConfirmConfigured &&
+  quoteReadConfigured &&
+  quoteWriteConfigured
+) {
+  for (const mode of [
+    'eligible',
+    'empty',
+    'pending',
+    'confirmed',
+    'forbidden',
+  ] as const) {
+    test(`owner working quote lane browser: ${mode}`, async ({
+      page,
+      context,
+    }) => {
+      resetWorkingFixture();
+      workingMode = mode;
+      workingVersion = mode === 'empty' ? 0 : 1;
+      const unexpected = await guardQuoteBrowser(page, context);
+      if (mode === 'empty' || mode === 'pending') {
+        let lost = false;
+        await page.route('**/quote-working', async (route) => {
+          const fields = new URLSearchParams(route.request().postData() ?? '');
+          if (
+            !lost &&
+            (mode === 'empty'
+              ? fields.get('action') === 'save'
+              : fields.has('confirmation'))
+          ) {
+            lost = true;
+            const reply = await route.fetch();
+            expect(reply.status()).toBe(200);
+            return route.abort();
+          }
+          return route.continue();
+        });
+      }
+      try {
+        const reply = await page.goto(base + '/admin/projects/' + id, {
+          waitUntil: 'domcontentloaded',
+        });
+        expect(reply?.status()).toBe(200);
+        expect(reply?.headers()['cache-control']).toBe('no-store');
+        const workspace = page.getByRole('region', {
+          name: 'Owner internal quote workspace',
+        });
+        if (mode === 'forbidden') {
+          await expect(workspace).toHaveCount(0);
+          expect(workingCalls.filter((c) => c.path !== workingReadRpc)).toEqual(
+            []
+          );
+          return;
+        }
+        await expect(workspace).toBeVisible();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth
+          )
+        ).toBe(true);
+        expect(await reply?.text()).not.toContain('synthetic-server-key');
+        expect(await reply?.text()).not.toContain(quoteToken);
+        if (mode === 'eligible') {
+          const button = workspace.getByRole('button', {
+            name: 'Open quote workspace',
+          });
+          await expect(button).toBeDisabled();
+          await workspace.getByRole('checkbox').check();
+          await button.click();
+          await expect(workspace.getByRole('status')).toContainText(
+            'Workspace opened'
+          );
+          expect(
+            workingCalls.filter((c) => c.path === workingAdmitRpc)
+          ).toHaveLength(1);
+        } else if (mode === 'pending') {
+          await expect(
+            workspace.locator('eventnexus-quote-composer')
+          ).toHaveCount(0);
+          const review = workspace.getByRole('region', {
+            name: 'Owner commercial draft confirmation',
+          });
+          await expect(
+            review.getByText('Synthetic <script>working-fixture</script>')
+          ).toBeVisible();
+          await review.getByRole('checkbox').check();
+          await review
+            .getByRole('button', { name: 'Confirm internal draft' })
+            .click();
+          await expect(review.getByRole('status')).toContainText(
+            'outcome is not known'
+          );
+          await review
+            .getByRole('button', { name: 'Retry exact confirmation' })
+            .click();
+          await expect(review.getByRole('status')).toContainText(
+            'Commercial confirmation recorded'
+          );
+          const confirms = workingCalls.filter(
+            (c) => c.path === workingConfirmRpc
+          );
+          expect(confirms).toHaveLength(2);
+          expect(confirms[0]).toEqual(confirms[1]);
+        } else {
+          const composer = workspace.locator('eventnexus-quote-composer');
+          await expect(composer).toBeVisible();
+          if (mode === 'confirmed')
+            await expect(
+              workspace.getByRole('region', {
+                name: 'Owner commercial draft confirmation',
+              })
+            ).toBeVisible();
+          await composer
+            .getByRole('textbox', { name: /Draft total/ })
+            .fill('20.01');
+          await composer
+            .getByRole('textbox', { name: /Internal scope/ })
+            .fill('Synthetic revision');
+          await composer
+            .getByRole('button', { name: 'Save internal draft' })
+            .click();
+          if (mode === 'empty') {
+            await expect(composer.getByRole('status')).toContainText(
+              'Save outcome not confirmed'
+            );
+            await composer
+              .getByRole('button', { name: 'Retry exact save' })
+              .click();
+          }
+          await expect(composer.getByRole('status')).toContainText(
+            `version ${mode === 'empty' ? 1 : 2} saved for owner commercial acknowledgement`
+          );
+          expect(
+            workingCalls.filter((c) => c.path === workingMintRpc)
+          ).toHaveLength(1);
+          const saves = workingCalls.filter((c) => c.path === workingSaveRpc);
+          expect(saves).toHaveLength(mode === 'empty' ? 2 : 1);
+          if (mode === 'empty') expect(saves[0]).toEqual(saves[1]);
+          await expect(
+            workspace.getByRole('region', {
+              name: 'Owner commercial draft confirmation',
+            })
+          ).toHaveCount(0);
+        }
+        expect(unexpected).toEqual([]);
+      } finally {
+        resetWorkingFixture();
+      }
+    });
+  }
 }

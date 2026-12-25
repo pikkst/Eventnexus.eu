@@ -4,8 +4,9 @@ interface Props {
   projectId: string;
   leadId: string;
   panel: OwnerQuotePanel;
+  working?: boolean;
 }
-const { projectId, leadId, panel } = Astro.props;
+const { projectId, leadId, panel, working = false } = Astro.props;
 ---
 
 <section
@@ -36,7 +37,7 @@ const { projectId, leadId, panel } = Astro.props;
       </p>
     ) : (
       <eventnexus-owner-quote-confirm
-        data-action={`/admin/projects/${projectId}/quote-owner-confirmation`}
+        data-action={`/admin/projects/${projectId}/${working ? 'quote-working' : 'quote-owner-confirmation'}`}
         data-lead={leadId}
         data-version={panel.version}
         data-binding={panel.reviewBinding}
@@ -94,7 +95,7 @@ const { projectId, leadId, panel } = Astro.props;
       )
         return;
       if (
-        !/^\/admin\/projects\/[\da-f-]{36}\/quote-owner-confirmation$/i.test(
+        !/^\/admin\/projects\/[\da-f-]{36}\/(?:quote-owner-confirmation|quote-working)$/i.test(
           action
         )
       )
@@ -146,8 +147,9 @@ const { projectId, leadId, panel } = Astro.props;
             result.version === Number(version)
           ) {
             finished = true;
-            status.textContent =
-              'Commercial confirmation recorded. Separate retention and issuance controls remain unchanged.';
+            status.textContent = action.endsWith('/quote-working')
+              ? 'Commercial confirmation recorded. Separate retention and issuance controls remain unchanged. Reload this project to prepare the next internal revision.'
+              : 'Commercial confirmation recorded. Separate retention and issuance controls remain unchanged.';
           } else if (
             [400, 403, 404, 409].includes(reply.status) &&
             result &&

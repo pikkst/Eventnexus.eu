@@ -1,4 +1,6 @@
 ---
+import ProjectQuoteWorkingLane from '../../../components/ProjectQuoteWorkingLane.astro';
+import { readWorkingQuote } from '../../../lib/admin/project-quote-working';
 import ProjectQuoteOwnerConfirmation from '../../../components/ProjectQuoteOwnerConfirmation.astro';
 import { readOwnerQuoteConfirmation } from '../../../lib/admin/project-quote-owner-confirmation';
 import ProjectQuoteDraftComposer from '../../../components/ProjectQuoteDraftComposer.astro';
@@ -70,6 +72,9 @@ const manualReplies =
     : null;
 const quoteDraftPanel = project
   ? await readProjectQuoteDrafts(admin, project.id, project.lead?.id ?? null)
+  : null;
+const workingQuotePanel = project
+  ? await readWorkingQuote(admin, project.id, project.lead?.id ?? null)
   : null;
 const ownerQuotePanel = project
   ? await readOwnerQuoteConfirmation(
@@ -386,10 +391,11 @@ if (lead) {
                 )}
               </section>
             )}
-            {quoteDraftPanel && (
+            {!workingQuotePanel && quoteDraftPanel && (
               <ProjectQuoteDraftPanel panel={quoteDraftPanel} />
             )}
-            {quoteComposerEnabled &&
+            {!workingQuotePanel &&
+              quoteComposerEnabled &&
               project?.lead?.id &&
               (quoteExpectedVersion !== null && quoteExpectedVersion <= 9999 ? (
                 <ProjectQuoteDraftComposer
@@ -412,11 +418,18 @@ if (lead) {
                   </p>
                 </section>
               ))}
-            {ownerQuotePanel && project?.lead?.id && (
+            {!workingQuotePanel && ownerQuotePanel && project?.lead?.id && (
               <ProjectQuoteOwnerConfirmation
                 projectId={project.id}
                 leadId={project.lead.id}
                 panel={ownerQuotePanel}
+              />
+            )}
+            {workingQuotePanel && project?.lead?.id && (
+              <ProjectQuoteWorkingLane
+                projectId={project.id}
+                leadId={project.lead.id}
+                panel={workingQuotePanel}
               />
             )}
             <section
