@@ -16,6 +16,14 @@ const customerSendConfigured =
   process.env.EVENTNEXUS_TEST_CUSTOMER_SEND === '1';
 const manualReplyConfigured = process.env.EVENTNEXUS_TEST_MANUAL_REPLY === '1';
 const quoteReadConfigured = process.env.EVENTNEXUS_TEST_QUOTE_READ === '1';
+const ownerConfirmConfigured =
+  process.env.EVENTNEXUS_TEST_QUOTE_OWNER_CONFIRM === '1';
+const ownerReadRpc = '/rest/v1/rpc/read_owner_quote_confirmation';
+const ownerConfirmRpc = '/rest/v1/rpc/confirm_owner_quote_draft';
+const ownerReviewBinding = 'a'.repeat(64);
+let ownerMode: 'pending' | 'confirmed' | 'forbidden' | 'malformed' = 'pending';
+let ownerCalls: { path: string; args: unknown }[] = [];
+
 const quoteWriteConfigured = process.env.EVENTNEXUS_TEST_QUOTE_WRITE === '1';
 const quoteMintRpc = '/rest/v1/rpc/mint_project_quote_draft_intent';
 const quoteSaveRpc = '/rest/v1/rpc/save_fenced_project_quote_draft';
@@ -181,6 +189,41 @@ const stub = createServer((req, res) => {
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
+  }
+  if (url.pathname === ownerReadRpc || url.pathname === ownerConfirmRpc) {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      ownerCalls.push({ path: url.pathname, args: row });
+      if (
+        row.p_actor_id !== id ||
+        row.p_project_id !== id ||
+        row.p_expected_lead_id !== fixtureLead.id ||
+        ownerMode === 'forbidden'
+      )
+        return json({ kind: 'forbidden' });
+      if (ownerMode === 'malformed')
+        return json({ kind: 'pending', actor: id });
+      if (url.pathname === ownerReadRpc)
+        return json({
+          kind: ownerMode,
+          version: 1,
+          totalMinor: '125007',
+          scope: 'Synthetic <script>owner-fixture</script>',
+          reviewBinding: ownerReviewBinding,
+        });
+      if (
+        row.p_expected_version !== 1 ||
+        row.p_review_binding !== ownerReviewBinding
+      )
+        return json({ kind: 'stale' });
+      ownerMode = 'confirmed';
+      return json({ kind: 'confirmed', version: 1 });
+    });
+    return;
   }
   if (url.pathname === quoteMintRpc || url.pathname === quoteSaveRpc) {
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
@@ -690,6 +733,9 @@ test.beforeAll(async () => {
     PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-key',
     SUPABASE_MOCK_MODE: 'false',
+    EVENTNEXUS_PROJECT_QUOTE_OWNER_CONFIRM_ENABLED: ownerConfirmConfigured
+      ? 'true'
+      : 'false',
     EVENTNEXUS_PROJECT_QUOTE_WRITE_ENABLED: quoteWriteConfigured
       ? 'true'
       : 'false',
@@ -2955,4 +3001,227 @@ if (quoteReadConfigured && quoteWriteConfigured) {
       }
     });
   }
+}
+
+const ownerConfirmExpected = {
+  p_actor_id: id,
+  p_project_id: id,
+  p_expected_lead_id: fixtureLead.id,
+  p_expected_version: 1,
+  p_review_binding: ownerReviewBinding,
+};
+const ownerConfirmForm = {
+  leadId: fixtureLead.id,
+  expectedVersion: '1',
+  reviewBinding: ownerReviewBinding,
+  confirmation: 'commercial-only',
+};
+function resetOwnerFixture() {
+  ownerMode = 'pending';
+  ownerCalls = [];
+  resetQuoteReadFixture();
+}
+test('owner commercial confirmation requires all opt-in flags and exact verified admin', async ({
+  request,
+}) => {
+  resetOwnerFixture();
+  const path = base + '/admin/projects/' + id;
+  try {
+    const headers = { Cookie: cookie('admin'), Origin: base };
+    const page = await request.get(path, { headers });
+    expect(page.status()).toBe(200);
+    const enabled =
+      ownerConfirmConfigured && quoteReadConfigured && quoteWriteConfigured;
+    expect(
+      (await page.text()).includes('Owner commercial draft confirmation')
+    ).toBe(enabled);
+    const response = await request.post(path + '/quote-owner-confirmation', {
+      form: ownerConfirmForm,
+      headers,
+    });
+    if (!enabled) {
+      expect(response.status()).toBe(404);
+      expect(ownerCalls).toEqual([]);
+      return;
+    }
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toEqual({ kind: 'confirmed', version: 1 });
+    expect(ownerCalls.at(-1)).toEqual({
+      path: ownerConfirmRpc,
+      args: ownerConfirmExpected,
+    });
+  } finally {
+    resetOwnerFixture();
+  }
+});
+
+if (ownerConfirmConfigured && quoteReadConfigured && quoteWriteConfigured) {
+  test('owner commercial confirmation denies ordinary admin, forged actor and cross-origin before mutation', async ({
+    request,
+  }) => {
+    resetOwnerFixture();
+    const path = base + '/admin/projects/' + id;
+    const headers = { Cookie: cookie('admin'), Origin: base };
+    try {
+      ownerMode = 'forbidden';
+      expect((await request.get(path, { headers })).status()).toBe(200);
+      const denied = await request.post(path + '/quote-owner-confirmation', {
+        form: ownerConfirmForm,
+        headers,
+      });
+      expect(denied.status()).toBe(403);
+      ownerCalls = [];
+      expect(
+        (
+          await request.post(path + '/quote-owner-confirmation', {
+            form: { ...ownerConfirmForm, actor: id },
+            headers,
+          })
+        ).status()
+      ).toBe(400);
+      expect(
+        (
+          await request.post(path + '/quote-owner-confirmation', {
+            form: ownerConfirmForm,
+            headers: { ...headers, Origin: 'https://example.test' },
+          })
+        ).status()
+      ).toBe(403);
+      expect(ownerCalls).toEqual([]);
+    } finally {
+      resetOwnerFixture();
+    }
+  });
+  for (const mode of [
+    'pending',
+    'confirmed',
+    'forbidden',
+    'malformed',
+    'lost reply',
+  ] as const) {
+    test(`owner commercial confirmation browser: ${mode}`, async ({
+      page,
+      context,
+    }) => {
+      resetOwnerFixture();
+      ownerMode = mode === 'lost reply' ? 'pending' : mode;
+      const unexpected = await guardQuoteBrowser(page, context);
+      if (mode === 'lost reply') {
+        let lost = false;
+        await page.route('**/quote-owner-confirmation', async (route) => {
+          if (!lost) {
+            lost = true;
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            return route.abort();
+          }
+          return route.continue();
+        });
+      }
+      try {
+        const result = await page.goto(base + '/admin/projects/' + id, {
+          waitUntil: 'domcontentloaded',
+        });
+        expect(result?.status()).toBe(200);
+        expect(result?.headers()['cache-control']).toBe('no-store');
+        const panel = page.getByRole('region', {
+          name: 'Owner commercial draft confirmation',
+        });
+        if (mode === 'forbidden' || mode === 'malformed') {
+          await expect(panel).toHaveCount(0);
+          expect(ownerCalls.filter((c) => c.path === ownerConfirmRpc)).toEqual(
+            []
+          );
+          return;
+        }
+        await expect(panel).toBeVisible();
+        await expect(
+          panel.getByText('Synthetic <script>owner-fixture</script>')
+        ).toBeVisible();
+        await expect(panel.locator('script')).toHaveCount(0);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth
+          )
+        ).toBe(true);
+        expect(await result?.text()).not.toContain('synthetic-server-key');
+        if (mode === 'confirmed') {
+          await expect(panel.getByRole('button')).toHaveCount(0);
+          await expect(panel.getByRole('status')).toContainText(
+            'Commercial confirmation recorded'
+          );
+          return;
+        }
+        const check = panel.getByRole('checkbox');
+        const button = panel.getByRole('button', {
+          name: 'Confirm internal draft',
+        });
+        await expect(button).toBeDisabled();
+        await check.check();
+        await button.click();
+        if (mode === 'lost reply') {
+          await expect(panel.getByRole('status')).toContainText(
+            'outcome is not known'
+          );
+          await panel
+            .getByRole('button', { name: 'Retry exact confirmation' })
+            .click();
+        }
+        await expect(panel.getByRole('status')).toContainText(
+          'Commercial confirmation recorded'
+        );
+        await expect(panel.getByRole('button')).toBeDisabled();
+        const expected = { path: ownerConfirmRpc, args: ownerConfirmExpected };
+        expect(ownerCalls.filter((c) => c.path === ownerConfirmRpc)).toEqual(
+          mode === 'lost reply' ? [expected, expected] : [expected]
+        );
+        expect(unexpected).toEqual([]);
+      } finally {
+        resetOwnerFixture();
+      }
+    });
+  }
+}
+
+if (ownerConfirmConfigured && quoteReadConfigured && quoteWriteConfigured) {
+  test('owner commercial confirmation browser: new draft clears previously visible owner review', async ({
+    page,
+    context,
+  }) => {
+    resetOwnerFixture();
+    resetQuoteWriteFixture();
+    quoteReadResult = quoteFixture();
+    const unexpected = await guardQuoteBrowser(page, context);
+    try {
+      await page.goto(base + '/admin/projects/' + id, {
+        waitUntil: 'domcontentloaded',
+      });
+      const ownerPanel = page.getByRole('region', {
+        name: 'Owner commercial draft confirmation',
+      });
+      await expect(ownerPanel).toBeVisible();
+      const composer = page.locator('eventnexus-quote-composer');
+      await expect(composer).toBeVisible();
+      await composer
+        .getByRole('textbox', { name: /Draft total/ })
+        .fill('20.01');
+      await composer
+        .getByRole('textbox', { name: /Internal scope/ })
+        .fill('Synthetic revised scope');
+      await composer
+        .getByRole('button', { name: 'Save internal draft' })
+        .click();
+      await expect(composer.getByRole('status')).toContainText(
+        'version 2 saved for independent review'
+      );
+      await expect(ownerPanel).toHaveCount(0);
+      expect(
+        ownerCalls.filter((call) => call.path === ownerConfirmRpc)
+      ).toEqual([]);
+      expect(unexpected).toEqual([]);
+    } finally {
+      resetOwnerFixture();
+      resetQuoteWriteFixture();
+    }
+  });
 }

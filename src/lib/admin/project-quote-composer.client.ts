@@ -190,6 +190,7 @@ export function mountQuoteComposer(root: HTMLElement) {
         priorHistory.hidden = true;
         priorHistory.replaceChildren();
       }
+      document.querySelector('[data-owner-quote-review]')?.remove();
       const result = await request('save', { token, ...snapshot });
       if (abandoned) return;
       if (result.kind === 'saved') {

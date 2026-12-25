@@ -182,3 +182,10 @@ jobs:
           EVENTNEXUS_TEST_QUOTE_READ: '1'
           EVENTNEXUS_TEST_QUOTE_WRITE: '1'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft writer requires opt-in|quote draft composer'
+
+      - name: Verify the opt-in owner-only commercial confirmation
+        env:
+          EVENTNEXUS_TEST_QUOTE_READ: '1'
+          EVENTNEXUS_TEST_QUOTE_WRITE: '1'
+          EVENTNEXUS_TEST_QUOTE_OWNER_CONFIRM: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'owner commercial confirmation'

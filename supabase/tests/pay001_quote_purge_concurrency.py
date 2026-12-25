@@ -18,10 +18,12 @@ from pay001_local_postgres_endpoint import prove_endpoint
 from pay001_quote_read_acceptance import verify_quote_read
 from pay001_lead_cleanup_concurrency import verify_historical_lead_cleanup
 from pay001_durable_writer_concurrency import verify_durable_writer_concurrency
+from pay001_owner_confirmation_concurrency import verify_owner_confirmation_concurrency
 
 ROOT = Path(__file__).resolve().parent
 PROOF_BLOB = "f38ad93b18523849489fa9093e636dddaed723ab"
 WRITE_GATE_MIGRATION = ("20261225030500_pay001_generation_fenced_quote_writer.sql", "711c276fdaf94743e0a683f2f76bd817ba9da49e")
+OWNER_CONFIRM_MIGRATION = ("20261225053000_pay001_owner_commercial_confirmation.sql", "d330292b1089e5c0d184c97524fa319859e613dc")
 READ_GATE_MIGRATION = ("20261225003000_pay001_private_quote_read_gate.sql", "457b5af5dc2abae797855a5f8df528beeabf68e5")
 MIGRATION_MANIFEST = "69aec6ce912c368e80b86ad79937144dcc0478a10888fecc9ed03e574d72e6da"
 CONTRACT_START = "    CREATE SCHEMA eventnexus_purge_proof;\n"
@@ -48,7 +50,7 @@ def sources():
     migrations = sorted((ROOT.parent / "migrations").glob("*.sql"))
     manifest = [(p.name, git_blob(p.read_bytes())) for p in migrations]
     digest = hashlib.sha256(json.dumps(manifest[:20], separators=(",", ":")).encode()).hexdigest()
-    if len(migrations) != 22 or digest != MIGRATION_MANIFEST or manifest[-2:] != [READ_GATE_MIGRATION, WRITE_GATE_MIGRATION]:
+    if len(migrations) != 23 or digest != MIGRATION_MANIFEST or manifest[-3:] != [READ_GATE_MIGRATION, WRITE_GATE_MIGRATION, OWNER_CONFIRM_MIGRATION]:
         raise RuntimeError("Migration baseline changed; review disposable proof before execution")
     return ddl, migrations
 
@@ -203,12 +205,14 @@ def empty_base_snapshot():
                "'read_attestations',(SELECT count(*) FROM eventnexus_billing_private.quote_read_attestation),"
                "'write_gate_off',EXISTS(SELECT 1 FROM eventnexus_billing_private.quote_write_activation WHERE singleton AND NOT enabled),"
                "'write_pending',(SELECT count(*) FROM eventnexus_billing_private.quote_write_pending),"
+               "'owner_off',EXISTS(SELECT 1 FROM eventnexus_billing_private.quote_owner_authority WHERE singleton AND NOT enabled AND actor_id IS NULL),"
+               "'owner_confirmations',(SELECT count(*) FROM eventnexus_billing_private.quote_owner_confirmations),"
                f"'public_legacy',has_function_privilege('service_role','{LEGACY_PUBLIC}','EXECUTE'),"
                f"'private_legacy',has_function_privilege('service_role','{LEGACY_PRIVATE}','EXECUTE'));")
 
 
 BASE_EXPECTED = {"opt_in": True, "leads": 0, "projects": 0,
-                 "drafts": 0, "proof_absent": True, "read_gate_off": True, "read_admissions": 0, "read_attestations": 0, "write_gate_off": True, "write_pending": 0, "public_legacy": False, "private_legacy": False}
+                 "drafts": 0, "proof_absent": True, "read_gate_off": True, "read_admissions": 0, "read_attestations": 0, "write_gate_off": True, "write_pending": 0, "owner_off": True, "owner_confirmations": 0, "public_legacy": False, "private_legacy": False}
 # Base database is never used for committed fixtures or modified grants.
 def role_snapshot():
     return base_sql("SELECT jsonb_agg(jsonb_build_object('name',rolname,'super',rolsuper,"
@@ -257,7 +261,7 @@ def setup_database():
         "CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE SQL STABLE AS $$ SELECT NULL::uuid $$; "
         "GRANT USAGE ON SCHEMA public,auth TO anon,authenticated,service_role; "
         "GRANT SELECT ON auth.users TO service_role;")
-    for path in MIGRATIONS[:-1]:
+    for path in MIGRATIONS[:-2]:
         subprocess.run(argv(DB) + ["-f", str(path)], env=ENV, text=True, capture_output=True,
                        check=True, timeout=25)
     verify(sql("SELECT (SELECT count(*) FROM public.project_leads)=0 "
@@ -273,11 +277,17 @@ def setup_database():
         sql((ROOT / name).read_text())
         print("PASS historical protected fixture: " + name)
     verify_historical_lead_cleanup(sql, Session, wait_for_block, verify, uid)
-    subprocess.run(argv(DB) + ["-f", str(MIGRATIONS[-1])], env=ENV, text=True,
+    subprocess.run(argv(DB) + ["-f", str(MIGRATIONS[-2])], env=ENV, text=True,
                    capture_output=True, check=True, timeout=25)
     sql((ROOT / "test_26_pay001_generation_fenced_writer.sql").read_text())
     print("PASS durable generation-fenced writer, raw legacy denial and rollback")
     verify_durable_writer_concurrency(sql, service, verify, uid, Session, wait_for_block)
+    subprocess.run(argv(DB) + ["-f", str(MIGRATIONS[-1])], env=ENV, text=True,
+                   capture_output=True, check=True, timeout=25)
+    sql((ROOT / "test_27_pay001_owner_confirmation.sql").read_text())
+    print("PASS durable owner-only commercial acknowledgement")
+    verify_owner_confirmation_concurrency(sql, service, verify, uid, Session, wait_for_block)
+
     sql("BEGIN; " + DDL + "\nCOMMIT;")
     verify(sql(f"SELECT NOT has_function_privilege('service_role','{LEGACY_PUBLIC}','EXECUTE') "
                f"AND NOT has_function_privilege('service_role','{LEGACY_PRIVATE}','EXECUTE');"), "t")
