@@ -1,0 +1,73 @@
+# PAY-001: admission and independent review decision required
+
+Status: technical proposal for owner review, not a released authority or retention
+policy. The default-off composer uses the existing fenced writer only. A successful
+write creates an **unknown** attestation and cannot issue a quote or unlock its
+history. A generic unavailable state does not establish that a draft exists.
+
+## Recommended smallest operational workflow
+
+1. **Explicit named role provisioning.** The owner separately approves who acts
+   as admission/review authority and which projects they may cover. An ordinary
+   admin, service-role key, draft creator, project assignee, browser, or caller
+   parameter cannot grant or assume this authority. Start with a separate named
+   reviewer identity, denied by default, verified through current authenticated
+   server identity and active assignment. Account access, revocation and
+   recovery must be explicit. The owner must designate an alternative reviewer
+   if they create the draft themselves. A single-person override is not implied.
+2. **Admission.** An authorized reviewer creates an open admission for the
+   current exact project/lead with server-minted generation; no enrollment from
+   a client-submitted UUID, stale association, unreviewed migration or existing
+   quote history. Reassociation, closure or restriction invalidates the old
+   generation under the same lock order. Never silently reclassify old rows.
+3. **Review.** Authorized reviewer views only the exact pending immutable draft
+   in a dedicated restricted review queue, not the normal history read RPC.
+   Review must identify exact project, current lead, generation, immutable draft
+   version, writer actor, and current review revision. Reviewer must be different
+   from the writer and attest only when independently evidenced never issued,
+   never externally disclosed, and never accepted. Unknown/external/accepted/
+   issued, incomplete evidence or any documented hold must remain unavailable
+   and block normal next-version creation. Existing rows without minted
+   provenance cannot be retrospectively certified by convenience.
+4. **Hold.** Authorized restrictive decision can block a draft or generation
+   immediately. Overdue review does not expire a hold. Releasing a hold needs a
+   separately authorized, independently recorded decision and current reviewed
+   evidence; release never automatically certifies unknown/externally exposed
+   material. Exact stale or concurrent review/hold/admission changes fail closed.
+5. **Audit.** Private append-only decision records bind actor, capability,
+   project/lead/generation, exact immutable version, prior and resulting
+   review revisions, coded decision/reason, database timestamp and approved
+   evidence reference. Do not copy scope, price, recipient or free-text client
+   details into operational logs or replay receipts. No direct service-role or
+   ordinary admin control-table writes. Audit/backup retention and any necessary
+   actor pseudonymization, evidence-reference retention and deletion handling
+   must be separately reviewed before production use.
+
+## Required owner decisions
+
+- Name the distinct reviewer(s) and scoped authority, including independent
+  reviewer coverage if the owner authors drafts; choose who can provision,
+  revoke and release documented holds.
+- Confirm what evidence is sufficient to attest never-disclosed/unissued/
+  unaccepted. A button or creator assertion alone is not evidence; distinguish
+  internal drafts from external email/phone/off-platform acceptance.
+- Approve information access for reviewer work queue and exact audit metadata,
+  case/deletion/hold and review procedure, retention boundaries and recovery
+  (accountant/legal input for financial and issued evidence). Do not choose a
+  new legal retention term here.
+- Confirm separate issuance, quote acceptance, invoice-number/tax/accounting
+  and payment rules with accountant. No actual settlement or debt follows
+  from saving an internal draft.
+
+## Technical acceptance gate
+
+Before enabling: prove named reviewer grant and revocation, actual Auth-to-
+server principal derivation and independent DB recheck; ordinary admin/
+writer/outsider denied; service route cannot invent principal or reviewer
+entitlement; no self-certification; exact generation, association, version,
+writer and reviewed revision; approval/hold race and actor-revocation race;
+no historical backfill; malformed or unknown evidence fails closed; append-only
+decision and control-state mutation atomic with rollback; only minimal data in
+review queue; no public/client credential, email, issuance or payment path.
+Retain existing both-gates-off behavior and exact cleanup holds. Authorized
+local synthetic fixtures alone are not authorization for real data or deployment.

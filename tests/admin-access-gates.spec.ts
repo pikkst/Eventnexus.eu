@@ -2790,3 +2790,169 @@ test('manual reply is opt-in, bound to the project and replay-safe without mail'
     manualLoseResponse = false;
   }
 });
+
+test('quote draft composer requires both opt-in flags and coherent read', async ({
+  request,
+}) => {
+  resetQuoteReadFixture();
+  resetQuoteWriteFixture();
+  quoteReadResult = {
+    kind: 'ok',
+    history: [],
+    hasMore: false,
+    latestScope: null,
+  };
+  try {
+    const response = await request.get(base + '/admin/projects/' + id, {
+      headers: { Cookie: cookie('admin') },
+    });
+    expect(response.status()).toBe(200);
+    const html = await response.text();
+    expect(html.includes('eventnexus-quote-composer')).toBe(
+      quoteReadConfigured && quoteWriteConfigured
+    );
+    expect(html).not.toContain('synthetic-server-key');
+    expect(html).not.toContain(quoteToken);
+    expect(quoteWriteCalls).toEqual([]);
+  } finally {
+    resetQuoteReadFixture();
+    resetQuoteWriteFixture();
+  }
+});
+
+if (quoteReadConfigured && quoteWriteConfigured) {
+  for (const kind of [
+    'success',
+    'lost save reply',
+    'held',
+    'unknown history',
+    'revision',
+  ] as const) {
+    test(`quote draft composer: ${kind}`, async ({ page, context }) => {
+      resetQuoteReadFixture();
+      resetQuoteWriteFixture();
+      quoteReadResult =
+        kind === 'unknown history'
+          ? { kind: 'unavailable' }
+          : kind === 'revision'
+            ? quoteFixture()
+            : { kind: 'ok', history: [], hasMore: false, latestScope: null };
+      if (kind === 'held') quoteWriteMode = 'held';
+      const unexpected = await guardQuoteBrowser(page, context);
+      // This interception uses the actual same-origin Astro route for both
+      // attempts; deliberately lose only the first returned save response.
+      if (kind === 'lost save reply') {
+        let lost = false;
+        await page.route('**/quote-draft-write', async (route) => {
+          const values = new URLSearchParams(route.request().postData() ?? '');
+          if (!lost && values.get('action') === 'save') {
+            lost = true;
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            return route.abort();
+          }
+          return route.continue();
+        });
+      }
+      try {
+        const response = await page.goto(base + '/admin/projects/' + id, {
+          waitUntil: 'domcontentloaded',
+        });
+        expect(response?.status()).toBe(200);
+        expect(response?.headers()['cache-control']).toBe('no-store');
+        expect(await response?.text()).not.toContain('synthetic-server-key');
+        const composer = page.locator('eventnexus-quote-composer');
+        if (kind === 'unknown history') {
+          await expect(composer).toHaveCount(0);
+          await expect(
+            page.getByRole('heading', {
+              name: 'Internal quote preparation unavailable',
+            })
+          ).toBeVisible();
+          expect(quoteWriteCalls).toEqual([]);
+          return;
+        }
+        await expect(composer).toBeVisible();
+        const button = composer.getByRole('button', {
+          name: 'Save internal draft',
+        });
+        const amount = composer.getByRole('textbox', { name: /Draft total/ });
+        const scope = composer.getByRole('textbox', { name: /Internal scope/ });
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth
+          )
+        ).toBe(true);
+        await expect(button).toBeEnabled();
+        expect(quoteWriteCalls).toEqual([]);
+        // Invalid fractional cents never reaches mint.
+        await amount.fill('12.345');
+        await scope.fill('<script>synthetic</script>  ');
+        await button.click();
+        await expect(composer.getByRole('status')).toContainText(
+          'positive EUR amount'
+        );
+        expect(quoteWriteCalls).toEqual([]);
+        await amount.fill('1250,07');
+        await button.click();
+        const args = {
+          ...quoteWriteExpected,
+          p_expected_version: kind === 'revision' ? 1 : 0,
+        };
+        if (kind === 'held') {
+          await expect(composer.getByRole('status')).toContainText(
+            'preparation was rejected'
+          );
+          expect(quoteWriteCalls).toEqual([{ path: quoteMintRpc, args }]);
+          await expect(button).toBeDisabled();
+          await expect(scope).toHaveValue('');
+        } else {
+          const exact = {
+            path: quoteSaveRpc,
+            args: {
+              ...args,
+              p_token: quoteToken,
+              p_total_minor: '125007',
+              p_scope: '<script>synthetic</script>  ',
+            },
+          };
+          if (kind === 'lost save reply') {
+            await expect(composer.getByRole('status')).toContainText(
+              'Save outcome not confirmed'
+            );
+            await expect(amount).toBeDisabled();
+            await expect(scope).toBeDisabled();
+            await expect(page.locator('[data-quote-history]')).toBeEmpty();
+            await composer
+              .getByRole('button', { name: 'Retry exact save' })
+              .click();
+          }
+          await expect(composer.getByRole('status')).toContainText(
+            `version ${args.p_expected_version + 1} saved for independent review`
+          );
+          await expect(composer.getByRole('button')).toBeDisabled();
+          await expect(
+            page.getByRole('region', { name: 'Internal quote drafts' })
+          ).toHaveCount(0);
+          await expect(page.locator('[data-quote-history]')).toBeEmpty();
+          await expect(amount).toHaveValue('');
+          await expect(scope).toHaveValue('');
+          expect(quoteWriteCalls).toEqual([
+            { path: quoteMintRpc, args },
+            exact,
+            ...(kind === 'lost save reply' ? [exact] : []),
+          ]);
+        }
+        expect(
+          await page.evaluate(() =>
+            JSON.stringify([localStorage, sessionStorage])
+          )
+        ).not.toContain(quoteToken);
+        expect(unexpected).toEqual([]);
+      } finally {
+        resetQuoteReadFixture();
+        resetQuoteWriteFixture();
+      }
+    });
+  }
+}

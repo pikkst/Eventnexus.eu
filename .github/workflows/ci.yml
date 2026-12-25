@@ -45,6 +45,10 @@ jobs:
         run: node --test scripts/proofs/pay001-quote-preview.local.test.mjs scripts/proofs/pay001-quote-read.server.local.test.mjs
         timeout-minutes: 2
 
+      - name: Test internal quote composer amount and response contract
+        run: node --experimental-strip-types --test scripts/proofs/pay001-quote-composer.test.mjs
+        timeout-minutes: 2
+
       - name: Type check
         run: npx astro check
 
@@ -171,10 +175,10 @@ jobs:
       - name: Verify the opt-in internal quote draft read path
         env:
           EVENTNEXUS_TEST_QUOTE_READ: '1'
-        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft read stays disabled or uses verified admin'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft read stays disabled or uses verified admin|quote draft composer requires both opt-in flags and coherent read'
 
       - name: Verify the opt-in fenced internal quote writer route
         env:
           EVENTNEXUS_TEST_QUOTE_READ: '1'
           EVENTNEXUS_TEST_QUOTE_WRITE: '1'
-        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft writer requires opt-in'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft writer requires opt-in|quote draft composer'
