@@ -65,7 +65,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: '3.8.0'
 
       - name: Start Supabase local
         run: supabase start
@@ -98,9 +98,9 @@ jobs:
           EVENTNEXUS_DISPOSABLE_SUPABASE_DOCKER: '1'
           EVENTNEXUS_PURGE_PROOF_INJECT_FAILURE: ''
         run: |
-          python3 -m unittest discover -s supabase/tests -p 'test_pay001_local_postgres_endpoint.py'
+          python3 -m unittest discover -s supabase/tests -p 'test_pay001_*.py'
           python3 supabase/tests/pay001_quote_purge_concurrency.py
-        timeout-minutes: 3
+        timeout-minutes: 5
 
   test:
     name: E2E tests
