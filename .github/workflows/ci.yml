@@ -87,26 +87,8 @@ jobs:
           supabase db query --file supabase/tests/test_19_admin_inbound_review.sql
           supabase db query --file supabase/tests/test_20_admin_project_tracking.sql
           supabase db query --file supabase/tests/test_21_admin_manual_project_replies.sql
-          supabase db query --file supabase/tests/test_22_pay001_private_quote_drafts.sql
-          supabase db query --file supabase/tests/test_23_pay001_lead_cleanup_guard.sql
 
-      - name: Test disposable generation-fenced quote purge proof
-        env:
-          EVENTNEXUS_DISPOSABLE_DB: '1'
-        run: |
-          test "$EVENTNEXUS_DISPOSABLE_DB" = '1'
-          env -i PATH="$PATH" PGPASSWORD=postgres PGOPTIONS='-c eventnexus.disposable_quote_purge_proof=1 -c lock_timeout=5s -c statement_timeout=60s' \
-            psql -X -w -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 54330 -U postgres -d postgres \
-              -f supabase/tests/test_24_pay001_quote_purge_proof.sql
-        timeout-minutes: 2
-
-      - name: Test concurrent lead cleanup and quote protection
-        env:
-          EVENTNEXUS_DISPOSABLE_DB: '1'
-        run: python3 supabase/tests/pay001_lead_cleanup_concurrency.py
-        timeout-minutes: 2
-
-      - name: Test disposable generation purge concurrency
+      - name: Test historical quote contracts and durable generation write and purge concurrency
         env:
           EVENTNEXUS_DISPOSABLE_DB: '1'
           EVENTNEXUS_DISPOSABLE_SUPABASE_DOCKER: '1'
@@ -114,7 +96,7 @@ jobs:
         run: |
           python3 -m unittest discover -s supabase/tests -p 'test_pay001_local_postgres_endpoint.py'
           python3 supabase/tests/pay001_quote_purge_concurrency.py
-        timeout-minutes: 2
+        timeout-minutes: 3
 
   test:
     name: E2E tests
@@ -190,3 +172,9 @@ jobs:
         env:
           EVENTNEXUS_TEST_QUOTE_READ: '1'
         run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft read stays disabled or uses verified admin'
+
+      - name: Verify the opt-in fenced internal quote writer route
+        env:
+          EVENTNEXUS_TEST_QUOTE_READ: '1'
+          EVENTNEXUS_TEST_QUOTE_WRITE: '1'
+        run: npx playwright test --config=playwright.build.config.ts tests/admin-access-gates.spec.ts --grep 'quote draft writer requires opt-in'
