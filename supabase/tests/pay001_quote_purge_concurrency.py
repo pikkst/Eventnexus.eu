@@ -19,6 +19,7 @@ from pay001_quote_read_acceptance import verify_quote_read
 
 ROOT = Path(__file__).resolve().parent
 PROOF_BLOB = "f38ad93b18523849489fa9093e636dddaed723ab"
+READ_GATE_MIGRATION = ("20261225003000_pay001_private_quote_read_gate.sql", "457b5af5dc2abae797855a5f8df528beeabf68e5")
 MIGRATION_MANIFEST = "69aec6ce912c368e80b86ad79937144dcc0478a10888fecc9ed03e574d72e6da"
 CONTRACT_START = "    CREATE SCHEMA eventnexus_purge_proof;\n"
 CONTRACT_END = "    INSERT INTO auth.users(id,email) VALUES(a,"
@@ -43,8 +44,8 @@ def sources():
         raise RuntimeError("Unexpected proof DDL boundary")
     migrations = sorted((ROOT.parent / "migrations").glob("*.sql"))
     manifest = [(p.name, git_blob(p.read_bytes())) for p in migrations]
-    digest = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
-    if len(migrations) != 20 or digest != MIGRATION_MANIFEST:
+    digest = hashlib.sha256(json.dumps(manifest[:20], separators=(",", ":")).encode()).hexdigest()
+    if len(migrations) != 21 or digest != MIGRATION_MANIFEST or manifest[-1] != READ_GATE_MIGRATION:
         raise RuntimeError("Migration baseline changed; review disposable proof before execution")
     return ddl, migrations
 
@@ -194,12 +195,15 @@ def empty_base_snapshot():
                "'projects',(SELECT count(*) FROM public.projects),"
                "'drafts',(SELECT count(*) FROM eventnexus_billing_private.project_quote_drafts),"
                "'proof_absent',to_regnamespace('eventnexus_purge_proof') IS NULL,"
+               "'read_gate_off',EXISTS(SELECT 1 FROM eventnexus_billing_private.quote_read_activation WHERE singleton AND NOT enabled),"
+               "'read_admissions',(SELECT count(*) FROM eventnexus_billing_private.quote_read_admission),"
+               "'read_attestations',(SELECT count(*) FROM eventnexus_billing_private.quote_read_attestation),"
                f"'public_legacy',has_function_privilege('service_role','{LEGACY_PUBLIC}','EXECUTE'),"
                f"'private_legacy',has_function_privilege('service_role','{LEGACY_PRIVATE}','EXECUTE'));")
 
 
 BASE_EXPECTED = {"opt_in": True, "leads": 0, "projects": 0,
-                 "drafts": 0, "proof_absent": True, "public_legacy": True, "private_legacy": True}
+                 "drafts": 0, "proof_absent": True, "read_gate_off": True, "read_admissions": 0, "read_attestations": 0, "public_legacy": True, "private_legacy": True}
 # Base database is never used for committed fixtures or modified grants.
 def role_snapshot():
     return base_sql("SELECT jsonb_agg(jsonb_build_object('name',rolname,'super',rolsuper,"
@@ -255,6 +259,8 @@ def setup_database():
                "AND (SELECT count(*) FROM public.projects)=0 "
                "AND (SELECT count(*) FROM eventnexus_billing_private.project_quote_drafts)=0 "
                "AND to_regnamespace('eventnexus_purge_proof') IS NULL;"), "t")
+    sql((ROOT / "test_25_pay001_quote_read_gate.sql").read_text())
+    print("PASS durable default-off quote read gate, bounded projection, permissions and cleanup rollback")
     sql("BEGIN; " + DDL + "\nCOMMIT;")
     verify(sql(f"SELECT NOT has_function_privilege('service_role','{LEGACY_PUBLIC}','EXECUTE') "
                f"AND NOT has_function_privilege('service_role','{LEGACY_PRIVATE}','EXECUTE');"), "t")
