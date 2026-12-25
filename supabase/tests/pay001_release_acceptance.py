@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/releases"))
 from pay001_release import (Blocked, BUNDLE_NAME, FIXTURE_VERSION, canonical, catalog,
-    descriptor, exact_bundle, fixture_url, generate_workdir, ledger, load_manifest,
+    descriptor, exact_bundle, fixture_url, generate_workdir, isolated_cli_env, ledger, load_manifest,
     local_plan, release_files, sha, verify_catalog, verify_workdir)
 
 SUCCESSOR = ("20990101000001", "pay001_rehearsal_successor", b"SELECT 1;\n")
@@ -84,22 +84,27 @@ def verify_release_acceptance(sql, read_sql, database, oid, cli, port=54330):
         # Test-only fixed target, no reusable apply entry point. Explicitly
         # guarded by caller's physical endpoint and unique DB identity.
         url = fixture_url(database, port)
-        env = {"HOME": str(home), "PATH": "/usr/local/bin:/usr/bin:/bin", "SUPABASE_TELEMETRY_DISABLED": "1"}
+        env = isolated_cli_env(home)
         def apply_local(expect_success):
             out = subprocess.run([cli, "migration", "up", "--yes", "--workdir", str(work), "--remote="+url],
-                                 env=env, capture_output=True, text=True, timeout=45)
+                                 cwd=work, env=env, capture_output=True, text=True, timeout=45)
             if (out.returncode == 0) != expect_success:
                 raise RuntimeError("Unexpected isolated CLI apply outcome: " + out.stderr)
             return out
         bfile = work / "supabase/migrations" / f"{FIXTURE_VERSION}_{BUNDLE_NAME}.sql"
-        bfile.write_bytes(bundle+b"\nSELECT 1/0;\n")
+        failed_bundle = bundle+b"\nSELECT 1/0;\n"
+        failed_files = dict(files, **{bfile.name: failed_bundle})
+        bfile.write_bytes(failed_bundle)
+        verify_workdir(work, failed_files)
         failed = apply_local(False)
+        verify_workdir(work, failed_files)
         assert "division by zero" in failed.stderr.lower()+failed.stdout.lower()
         assert read_sql("SELECT to_regnamespace('eventnexus_billing_private') IS NULL;") == "t"
         assert len(ledger(read_sql,record)) == 16 and history() == before
         bfile.write_bytes(bundle)
-        verify_workdir(work, files, after_cli=True)
+        verify_workdir(work, files)
         apply_local(True)
+        verify_workdir(work, files)
         assert history() == before
         assert len(ledger(read_sql,record)) == 17
         assert plan() == [] and plan() == []

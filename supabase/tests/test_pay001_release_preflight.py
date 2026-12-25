@@ -1,11 +1,13 @@
 """Pure release manifest and response-parser adversarial tests."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/releases"))
@@ -67,6 +69,66 @@ class ReleasePreflightTest(unittest.TestCase):
             self.assertIn(b"RAISE EXCEPTION",stub.read_bytes())
             stub.write_bytes(b"SELECT 1;")
             with self.assertRaises(r.Blocked):r.verify_workdir(path,files)
+
+    def test_update_notifier_opt_out_is_explicit_and_environment_isolated(self):
+        with patch.dict(os.environ, {"SUPABASE_NO_UPDATE_NOTIFIER": "0",
+                                   "SUPABASE_PROJECT_ID": "foreign-project",
+                                   "SUPABASE_ACCESS_TOKEN": "fixture-only"}, clear=False):
+            env = r.isolated_cli_env(Path("/fixture/home"))
+        self.assertEqual(env, {"HOME": "/fixture/home", "PATH": "/usr/local/bin:/usr/bin:/bin",
+                              "SUPABASE_TELEMETRY_DISABLED": "1", "SUPABASE_NO_UPDATE_NOTIFIER": "1"})
+
+    def test_disabled_notifier_rejects_all_unexpected_cli_state(self):
+        files = r.release_files(self.m, self.record, self.bundle)
+        for label, body in (("empty offline backoff", b""), ("official valid tag", b"v3.8.1"),
+                            ("malformed", b"not-a-tag"), ("oversized", b"v"+b"9"*65536)):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)/"work"
+                r.generate_workdir(work, files)
+                cache = work/"supabase/.temp"
+                cache.mkdir()
+                (cache/"cli-latest").write_bytes(body)
+                with self.assertRaisesRegex(r.Blocked, "CLI cache"):
+                    r.verify_workdir(work, files)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)/"work"
+            r.generate_workdir(work, files)
+            cache = work/"supabase/.temp"
+            cache.mkdir()
+            (cache/"cli-latest").write_bytes(b"v3.8.1")
+            (cache/"project-ref").write_bytes(b"fixture-only")
+            with self.assertRaises(r.Blocked):
+                r.verify_workdir(work, files)
+            shutil.rmtree(cache)
+            (work/"supabase/.branches").mkdir()
+            with self.assertRaises(r.Blocked):
+                r.verify_workdir(work, files)
+
+    def test_disabled_notifier_rejects_symlinked_workdir_and_cache(self):
+        files = r.release_files(self.m, self.record, self.bundle)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            work = tmp/"work"
+            r.generate_workdir(work, files)
+            alias = tmp/"alias"
+            alias.symlink_to(work, target_is_directory=True)
+            with self.assertRaises(r.Blocked):
+                r.verify_workdir(alias, files)
+            (work/"supabase").rename(tmp/"relocated")
+            (work/"supabase").symlink_to(tmp/"relocated", target_is_directory=True)
+            with self.assertRaises(r.Blocked):
+                r.verify_workdir(work, files)
+            (work/"supabase").unlink()
+            (tmp/"relocated").rename(work/"supabase")
+            cache = work/"supabase/.temp"
+            cache.symlink_to(tmp/"missing", target_is_directory=True)
+            with self.assertRaises(r.Blocked):
+                r.verify_workdir(work, files)
+            cache.unlink()
+            cache.mkdir()
+            (cache/"cli-latest").symlink_to(tmp/"missing")
+            with self.assertRaises(r.Blocked):
+                r.verify_workdir(work, files)
 
     def test_ledger_requires_complete_exact_order_and_bundle_statement_digest(self):
         history=sorted([dict(x, statement_sha=None) for x in self.m["historical"]],key=lambda x:x["version"])

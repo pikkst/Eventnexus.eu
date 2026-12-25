@@ -148,23 +148,31 @@ def generate_workdir(directory, files, root=ROOT):
     verify_workdir(directory, files)
 
 
-def verify_workdir(directory, files, after_cli=False):
-    m = directory / "supabase/migrations"
-    require(not m.is_symlink() and {p.name for p in m.iterdir()} == set(files)
+def verify_workdir(directory, files):
+    # The pinned CLI update notifier is explicitly OFF in every invocation.
+    # No release-check cache (even valid or empty), linked metadata or symlink
+    # is expected or accepted. Never read or interpret an unexpected cache.
+    supabase = directory / "supabase"
+    require(not directory.is_symlink() and directory.is_dir()
+            and not supabase.is_symlink() and supabase.is_dir()
+            and {p.name for p in directory.iterdir()} == {"supabase"}
+            and {p.name for p in supabase.iterdir()} == {"config.toml", "migrations"},
+            "Unreviewed config, CLI cache or linked project metadata")
+    m = supabase / "migrations"
+    require(not m.is_symlink() and m.is_dir() and {p.name for p in m.iterdir()} == set(files)
             and all(not p.is_symlink() and p.is_file() and p.read_bytes() == files[p.name] for p in m.iterdir()),
             "Release directory drift or mixed original sources")
-    children = {p.name for p in (directory / "supabase").iterdir()}
-    if after_cli and ".temp" in children:
-        cache = directory / "supabase/.temp"
-        require(not cache.is_symlink() and cache.is_dir() and {p.name for p in cache.iterdir()} == {"cli-latest"}
-                and not (cache / "cli-latest").is_symlink() and (cache / "cli-latest").read_bytes() == b"", "Unexpected CLI cache")
-        children.remove(".temp")
-    require({p.name for p in directory.iterdir()} == {"supabase"}
-            and children == {"config.toml", "migrations"}
-            and not (directory / "supabase/config.toml").is_symlink()
-            and (directory / "supabase/config.toml").read_text() ==
+    config = supabase / "config.toml"
+    require(not config.is_symlink() and config.is_file() and config.read_text() ==
             'project_id = "pay001-release-review"\n[db]\nmajor_version = 17\n',
             "Unreviewed config or linked project metadata")
+
+
+def isolated_cli_env(home):
+    # The exact pinned CLI v3.8.0 honors this documented opt-out before
+    # fetching or writing .temp/cli-latest. Keep output and workdir strict.
+    return {"HOME": str(home), "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "SUPABASE_TELEMETRY_DISABLED": "1", "SUPABASE_NO_UPDATE_NOTIFIER": "1"}
 
 
 CATALOG_SQL = """
@@ -311,14 +319,14 @@ def local_plan(*, manifest, record, approved_sha, bundle, sql, database, oid, po
         home.mkdir()
         work = tmp / "work"
         generate_workdir(work, files)
-        env = {"HOME": str(home), "PATH": "/usr/local/bin:/usr/bin:/bin", "SUPABASE_TELEMETRY_DISABLED": "1"}
-        version = subprocess.run([cli, "--version"], env=env, text=True, capture_output=True, timeout=15)
+        env = isolated_cli_env(home)
+        version = subprocess.run([cli, "--version"], cwd=work, env=env, text=True, capture_output=True, timeout=15)
         require(version.returncode == 0 and version.stdout.strip() == CLI_VERSION and not version.stderr.strip(), "Unreviewed Supabase CLI")
         verify_workdir(work, files)
         plan = subprocess.run([cli, "db", "push", "--skip-vault", "--dry-run", "--workdir", str(work), "--remote=" + url],
-                              env=env, capture_output=True, text=True, timeout=45)
+                              cwd=work, env=env, capture_output=True, text=True, timeout=45)
         require(plan.returncode == 0, "CLI dry-run refused; do not repair or use include-all")
-        verify_workdir(work, files, after_cli=True)
+        verify_workdir(work, files)
         result = parse_plan(plan.stdout, plan.stderr, expected, f"127.0.0.1:{port}")
     require(snapshot() == before, "Target ledger/schema changed during planner")
     return result
