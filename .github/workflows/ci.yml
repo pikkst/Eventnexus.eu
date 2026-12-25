@@ -42,7 +42,7 @@ jobs:
         timeout-minutes: 2
 
       - name: Test offline internal quote read-preview contract
-        run: node --test scripts/proofs/pay001-quote-preview.local.test.mjs
+        run: node --test scripts/proofs/pay001-quote-preview.local.test.mjs scripts/proofs/pay001-quote-read.server.local.test.mjs
         timeout-minutes: 2
 
       - name: Type check

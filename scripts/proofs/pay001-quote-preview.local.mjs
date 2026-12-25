@@ -23,11 +23,11 @@ const escape = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
-const money = (minor) => {
+export const formatQuoteMinor = (minor) => {
   const cents = BigInt(minor);
   return `€${new Intl.NumberFormat('en-IE').format(cents / 100n)}.${String(cents % 100n).padStart(2, '0')}`;
 };
-const date = (timestamp) =>
+export const formatQuoteDate = (timestamp) =>
   new Intl.DateTimeFormat('en-GB', {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -128,8 +128,8 @@ export function projectQuoteFixtureProjection(input) {
   }
   const history = rows.slice(0, limit).map((row) => ({
     version: row.version,
-    total: money(row.totalMinor),
-    recordedAt: date(row.recordedAt),
+    total: formatQuoteMinor(row.totalMinor),
+    recordedAt: formatQuoteDate(row.recordedAt),
   }));
   // Allowlisted projection: no raw row/identity/UUID/actor/intent/older scope.
   return {
@@ -150,7 +150,11 @@ h1,h2,h3,p{overflow-wrap:anywhere}h1{font-size:1.75rem}h2{font-size:1.2rem;margi
 
 // Returns a Response for local tests, never registered as an HTTP route.
 export function renderSyntheticQuotePreview(input) {
-  const result = projectQuoteFixtureProjection(input);
+  return renderQuotePreviewResult(projectQuoteFixtureProjection(input));
+}
+
+// Shared bounded, escaped fixture renderer; accepts only a validated projection.
+export function renderQuotePreviewResult(result) {
   let content;
   if (result.kind !== 'ok') {
     const message =
