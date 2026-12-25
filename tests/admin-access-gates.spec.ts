@@ -16,6 +16,13 @@ const customerSendConfigured =
   process.env.EVENTNEXUS_TEST_CUSTOMER_SEND === '1';
 const manualReplyConfigured = process.env.EVENTNEXUS_TEST_MANUAL_REPLY === '1';
 const quoteReadConfigured = process.env.EVENTNEXUS_TEST_QUOTE_READ === '1';
+const quoteWriteConfigured = process.env.EVENTNEXUS_TEST_QUOTE_WRITE === '1';
+const quoteMintRpc = '/rest/v1/rpc/mint_project_quote_draft_intent';
+const quoteSaveRpc = '/rest/v1/rpc/save_fenced_project_quote_draft';
+const quoteToken = 'a0fab056-51c7-4744-aa02-cf749b459708';
+let quoteWriteCalls: { path: string; args: unknown }[] = [];
+let quoteWriteMode: 'valid' | 'held' | 'malformed' | 'failure' = 'valid';
+
 const quoteReadRpc = '/rest/v1/rpc/read_project_quote_drafts';
 let quoteReadResult: unknown = { kind: 'unavailable' };
 let quoteReadRequests: unknown[] = [];
@@ -174,6 +181,30 @@ const stub = createServer((req, res) => {
     return json([
       { ...fixtureLead, status: 'new', created_at: '2026-12-19T13:00:00Z' },
     ]);
+  }
+  if (url.pathname === quoteMintRpc || url.pathname === quoteSaveRpc) {
+    if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
+      return json({}, 403);
+    let body = '';
+    req.on('data', (chunk) => (body += String(chunk)));
+    req.on('end', () => {
+      const row = JSON.parse(body);
+      quoteWriteCalls.push({ path: url.pathname, args: row });
+      if (
+        row.p_actor_id !== id ||
+        row.p_project_id !== id ||
+        row.p_expected_lead_id !== fixtureLead.id
+      )
+        return json({ kind: 'forbidden' });
+      if (quoteWriteMode === 'failure') return json({}, 503);
+      if (quoteWriteMode === 'held') return json({ kind: 'held' });
+      if (quoteWriteMode === 'malformed')
+        return json({ kind: 'saved', version: 999, actor: id });
+      return url.pathname === quoteMintRpc
+        ? json({ kind: 'minted', token: quoteToken })
+        : json({ kind: 'saved', version: row.p_expected_version + 1 });
+    });
+    return;
   }
   if (url.pathname === quoteReadRpc) {
     if (req.method !== 'POST' || req.headers.apikey !== 'synthetic-server-key')
@@ -659,6 +690,9 @@ test.beforeAll(async () => {
     PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-server-key',
     SUPABASE_MOCK_MODE: 'false',
+    EVENTNEXUS_PROJECT_QUOTE_WRITE_ENABLED: quoteWriteConfigured
+      ? 'true'
+      : 'false',
     EVENTNEXUS_PROJECT_QUOTE_READ_ENABLED: quoteReadConfigured
       ? 'true'
       : 'false',
@@ -1162,6 +1196,212 @@ if (quoteReadConfigured) {
         expect(unexpected).toEqual([]);
       } finally {
         resetQuoteReadFixture();
+      }
+    });
+  }
+}
+
+const quoteWriteForm = {
+  action: 'mint',
+  leadId: fixtureLead.id,
+  expectedVersion: '0',
+};
+const quoteWriteExpected = {
+  p_actor_id: id,
+  p_project_id: id,
+  p_expected_lead_id: fixtureLead.id,
+  p_expected_version: 0,
+};
+function resetQuoteWriteFixture() {
+  quoteWriteCalls = [];
+  quoteWriteMode = 'valid';
+}
+
+test('quote draft writer requires opt-in and verified same-origin admin', async ({
+  request,
+}) => {
+  const path = base + '/admin/projects/' + id + '/quote-draft-write';
+  resetQuoteWriteFixture();
+  try {
+    expect(
+      (
+        await request.post(path, {
+          form: quoteWriteForm,
+          headers: { Origin: base },
+          maxRedirects: 0,
+        })
+      ).status()
+    ).toBe(302);
+    expect(
+      (
+        await request.post(path, {
+          form: quoteWriteForm,
+          headers: { Cookie: cookie('member'), Origin: base },
+          maxRedirects: 0,
+        })
+      ).status()
+    ).toBe(403);
+    const offOrOn = await request.post(path, {
+      form: quoteWriteForm,
+      headers: { Cookie: cookie('admin'), Origin: base },
+      maxRedirects: 0,
+    });
+    expect(offOrOn.headers()['cache-control']).toBe('no-store');
+    if (!quoteWriteConfigured || !quoteReadConfigured) {
+      expect(offOrOn.status()).toBe(404);
+      expect(await offOrOn.json()).toEqual({ kind: 'not_found' });
+      expect(quoteWriteCalls).toEqual([]);
+      return;
+    }
+    expect(offOrOn.status()).toBe(200);
+    expect(await offOrOn.json()).toEqual({ kind: 'minted', token: quoteToken });
+    expect(quoteWriteCalls).toEqual([
+      { path: quoteMintRpc, args: quoteWriteExpected },
+    ]);
+    const denied = await request.post(path, {
+      form: quoteWriteForm,
+      headers: { Cookie: cookie('admin'), Origin: 'https://invalid.example' },
+      maxRedirects: 0,
+    });
+    expect(denied.status()).toBe(403);
+    expect(quoteWriteCalls).toHaveLength(1);
+  } finally {
+    resetQuoteWriteFixture();
+  }
+});
+
+if (quoteWriteConfigured && quoteReadConfigured) {
+  test('quote draft writer requires opt-in: server token and exact immutable submission', async ({
+    request,
+  }) => {
+    const path = base + '/admin/projects/' + id + '/quote-draft-write';
+    const headers = { Cookie: cookie('admin'), Origin: base };
+    resetQuoteWriteFixture();
+    try {
+      const minted = await request.post(path, {
+        form: quoteWriteForm,
+        headers,
+      });
+      expect(await minted.json()).toEqual({
+        kind: 'minted',
+        token: quoteToken,
+      });
+      const scope = '  Synthetic + <script>scope</script>  ';
+      const saved = await request.post(path, {
+        form: {
+          action: 'save',
+          leadId: fixtureLead.id,
+          expectedVersion: '0',
+          token: quoteToken,
+          totalMinor: '999999999999',
+          scope,
+        },
+        headers,
+      });
+      expect(saved.status()).toBe(200);
+      expect(saved.headers()['cache-control']).toBe('no-store');
+      expect(saved.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      expect(saved.headers()['referrer-policy']).toBe('no-referrer');
+      expect(await saved.json()).toEqual({ kind: 'saved', version: 1 });
+      expect(quoteWriteCalls).toEqual([
+        { path: quoteMintRpc, args: quoteWriteExpected },
+        {
+          path: quoteSaveRpc,
+          args: {
+            ...quoteWriteExpected,
+            p_token: quoteToken,
+            p_total_minor: '999999999999',
+            p_scope: scope,
+          },
+        },
+      ]);
+    } finally {
+      resetQuoteWriteFixture();
+    }
+  });
+  for (const [label, body] of [
+    [
+      'caller actor',
+      new URLSearchParams({ ...quoteWriteForm, actor: id }).toString(),
+    ],
+    [
+      'duplicate version',
+      new URLSearchParams(quoteWriteForm).toString() + '&expectedVersion=1',
+    ],
+    [
+      'caller token on mint',
+      new URLSearchParams({ ...quoteWriteForm, token: quoteToken }).toString(),
+    ],
+    [
+      'invalid amount',
+      new URLSearchParams({
+        action: 'save',
+        leadId: fixtureLead.id,
+        expectedVersion: '0',
+        token: quoteToken,
+        totalMinor: '1.1',
+        scope: 'Fixture',
+      }).toString(),
+    ],
+    [
+      'malformed escape',
+      new URLSearchParams({
+        action: 'save',
+        leadId: fixtureLead.id,
+        expectedVersion: '0',
+        token: quoteToken,
+        totalMinor: '1',
+      }).toString() + '&scope=%FF',
+    ],
+    ['oversized body', 'x'.repeat(65000)],
+  ] as const) {
+    test(`quote draft writer requires opt-in: rejects ${label} before RPC`, async ({
+      request,
+    }) => {
+      const path = base + '/admin/projects/' + id + '/quote-draft-write';
+      resetQuoteWriteFixture();
+      try {
+        const denied = await request.post(path, {
+          data: body,
+          headers: {
+            Cookie: cookie('admin'),
+            Origin: base,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+        });
+        expect(denied.status()).toBe(400);
+        expect(await denied.json()).toEqual({ kind: 'invalid' });
+        expect(quoteWriteCalls).toEqual([]);
+      } finally {
+        resetQuoteWriteFixture();
+      }
+    });
+  }
+  for (const [mode, expected] of [
+    ['held', 409],
+    ['failure', 503],
+    ['malformed', 503],
+  ] as const) {
+    test(`quote draft writer requires opt-in: ${mode} fails closed`, async ({
+      request,
+    }) => {
+      const path = base + '/admin/projects/' + id + '/quote-draft-write';
+      resetQuoteWriteFixture();
+      quoteWriteMode = mode;
+      try {
+        const denied = await request.post(path, {
+          form: quoteWriteForm,
+          headers: { Cookie: cookie('admin'), Origin: base },
+        });
+        expect(denied.status()).toBe(expected);
+        expect(await denied.json()).toEqual({
+          kind: mode === 'held' ? 'held' : 'unavailable',
+        });
+        expect(quoteWriteCalls).toEqual([
+          { path: quoteMintRpc, args: quoteWriteExpected },
+        ]);
+      } finally {
+        resetQuoteWriteFixture();
       }
     });
   }
