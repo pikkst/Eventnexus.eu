@@ -1,0 +1,186 @@
+---
+import type { OwnerQuotePanel } from '../lib/admin/project-quote-owner-confirmation';
+interface Props {
+  projectId: string;
+  leadId: string;
+  panel: OwnerQuotePanel;
+}
+const { projectId, leadId, panel } = Astro.props;
+---
+
+<section
+  aria-label="Owner commercial draft confirmation"
+  data-owner-quote-review
+  class="min-w-0 rounded border border-slate-200 bg-white p-5"
+>
+  <h2 class="text-lg font-semibold">Owner commercial draft confirmation</h2>
+  <p class="mt-2 text-sm text-slate-700">
+    This confirms the internal commercial draft content only. It does not issue
+    a quote, confirm external acceptance, release holds, classify retention,
+    create an invoice or send email.
+  </p>
+  <p data-owner-commercial-content class="mt-4 font-semibold">
+    Draft version {panel.version} · {panel.total}
+  </p>
+  <p
+    data-owner-commercial-content
+    class="mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+  >
+    {panel.scope}
+  </p>
+  {
+    panel.kind === 'confirmed' ? (
+      <p role="status" class="mt-4 text-sm">
+        Commercial confirmation recorded. Separate retention and issuance
+        controls remain unchanged.
+      </p>
+    ) : (
+      <eventnexus-owner-quote-confirm
+        data-action={`/admin/projects/${projectId}/quote-owner-confirmation`}
+        data-lead={leadId}
+        data-version={panel.version}
+        data-binding={panel.reviewBinding}
+        class="mt-4 block"
+      >
+        <label class="flex items-start gap-2 text-sm">
+          <input type="checkbox" disabled /> I confirm this exact internal draft
+          content only.
+        </label>
+        <button
+          type="button"
+          disabled
+          class="mt-3 max-w-full rounded bg-primary px-4 py-2 text-white disabled:opacity-50"
+        >
+          Confirm internal draft
+        </button>
+        <p
+          role="status"
+          aria-live="polite"
+          class="mt-3 text-sm text-slate-700"
+        />
+      </eventnexus-owner-quote-confirm>
+    )
+  }
+</section>
+<script>
+  window.addEventListener(
+    'pagehide',
+    () => {
+      document
+        .querySelectorAll('[data-owner-quote-review]')
+        .forEach((node) => node.replaceChildren());
+    },
+    { once: true }
+  );
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && document.querySelector('[data-owner-quote-review]'))
+      window.location.reload();
+  });
+  class EventNexusOwnerQuoteConfirm extends HTMLElement {
+    connectedCallback() {
+      const checkbox = this.querySelector('input'),
+        button = this.querySelector('button'),
+        status = this.querySelector('[role="status"]');
+      const { action, lead, version, binding } = this.dataset;
+      if (
+        !checkbox ||
+        !button ||
+        !status ||
+        !action ||
+        !lead ||
+        !version ||
+        !binding ||
+        button.dataset.bound
+      )
+        return;
+      if (
+        !/^\/admin\/projects\/[\da-f-]{36}\/quote-owner-confirmation$/i.test(
+          action
+        )
+      )
+        return;
+      button.dataset.bound = 'true';
+      checkbox.checked = false;
+      checkbox.disabled = false;
+      let busy = false,
+        finished = false;
+      checkbox.onchange = () => {
+        button.disabled = busy || finished || !checkbox.checked;
+      };
+      window.addEventListener(
+        'pagehide',
+        () => {
+          finished = true;
+          checkbox.checked = false;
+          checkbox.disabled = button.disabled = true;
+        },
+        { once: true }
+      );
+      button.onclick = async () => {
+        if (busy || finished || !checkbox.checked) return;
+        busy = true;
+        checkbox.disabled = button.disabled = true;
+        status.textContent = 'Recording the exact commercial confirmation…';
+        try {
+          const reply = await fetch(action, {
+            method: 'POST',
+            mode: 'same-origin',
+            credentials: 'same-origin',
+            redirect: 'error',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(20000),
+            body: new URLSearchParams({
+              leadId: lead,
+              expectedVersion: version,
+              reviewBinding: binding,
+              confirmation: 'commercial-only',
+            }),
+          });
+          const result = await reply.json();
+          if (finished) return;
+          if (
+            reply.status === 200 &&
+            result &&
+            Object.keys(result).length === 2 &&
+            result.kind === 'confirmed' &&
+            result.version === Number(version)
+          ) {
+            finished = true;
+            status.textContent =
+              'Commercial confirmation recorded. Separate retention and issuance controls remain unchanged.';
+          } else if (
+            [400, 403, 404, 409].includes(reply.status) &&
+            result &&
+            Object.keys(result).length === 1 &&
+            ['invalid', 'forbidden', 'not_found', 'stale'].includes(result.kind)
+          ) {
+            finished = true;
+            this.closest('[data-owner-quote-review]')
+              ?.querySelectorAll('[data-owner-commercial-content]')
+              .forEach((node) => node.remove());
+            status.textContent =
+              'Confirmation is no longer available for this snapshot. Reload and review the current draft; earlier outcome might be unknown.';
+          } else {
+            status.textContent =
+              'Confirmation outcome is not known. Retry the same exact confirmation or reload for current status.';
+            button.textContent = 'Retry exact confirmation';
+          }
+        } catch {
+          if (!finished) {
+            status.textContent =
+              'Confirmation outcome is not known. Retry the same exact confirmation or reload for current status.';
+            button.textContent = 'Retry exact confirmation';
+          }
+        } finally {
+          busy = false;
+          button.disabled = finished;
+        }
+      };
+    }
+  }
+  if (!customElements.get('eventnexus-owner-quote-confirm'))
+    customElements.define(
+      'eventnexus-owner-quote-confirm',
+      EventNexusOwnerQuoteConfirm
+    );
+</script>

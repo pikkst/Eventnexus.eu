@@ -1,4 +1,6 @@
 ---
+import ProjectQuoteOwnerConfirmation from '../../../components/ProjectQuoteOwnerConfirmation.astro';
+import { readOwnerQuoteConfirmation } from '../../../lib/admin/project-quote-owner-confirmation';
 import ProjectQuoteDraftComposer from '../../../components/ProjectQuoteDraftComposer.astro';
 import { quoteDraftWriteEnabled } from '../../../lib/admin/project-quote-write';
 import ProjectQuoteDraftPanel from '../../../components/ProjectQuoteDraftPanel.astro';
@@ -68,6 +70,13 @@ const manualReplies =
     : null;
 const quoteDraftPanel = project
   ? await readProjectQuoteDrafts(admin, project.id, project.lead?.id ?? null)
+  : null;
+const ownerQuotePanel = project
+  ? await readOwnerQuoteConfirmation(
+      admin,
+      project.id,
+      project.lead?.id ?? null
+    )
   : null;
 const quoteExpectedVersion =
   quoteDraftPanel?.kind === 'ok'
@@ -403,6 +412,13 @@ if (lead) {
                   </p>
                 </section>
               ))}
+            {ownerQuotePanel && project?.lead?.id && (
+              <ProjectQuoteOwnerConfirmation
+                projectId={project.id}
+                leadId={project.lead.id}
+                panel={ownerQuotePanel}
+              />
+            )}
             <section
               id="communication-history"
               class="rounded border border-slate-200 bg-white p-5"

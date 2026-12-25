@@ -5,6 +5,19 @@ policy. The default-off composer uses the existing fenced writer only. A success
 write creates an **unknown** attestation and cannot issue a quote or unlock its
 history. A generic unavailable state does not establish that a draft exists.
 
+## Owner decision: commercial confirmation only (25 Dec 2026)
+
+The owner selected a distinct personal commercial confirmation, with audit and
+no confirmation authority for ordinary admins. A default-off candidate now
+provides an explicitly provisioned owner identity, exact current minted draft
+projection for that owner and atomic confirmation of the reviewed immutable
+draft version. The owner may acknowledge their own commercial content. This
+is not an attestation that the draft was never disclosed, issued or accepted;
+it does not alter retention classification, normal read/write eligibility,
+hold status, issuance, actual deletion or accounting. The independent evidence
+and legal/accountant policy below remain separate. No real owner assignment
+or operational activation has been performed.
+
 ## Recommended smallest operational workflow
 
 1. **Explicit named role provisioning.** The owner separately approves who acts
