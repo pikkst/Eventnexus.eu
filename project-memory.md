@@ -164,6 +164,12 @@ This file stores stable context and decisions for future agents.
 - PAY-001 owner selected project-based accounting and invoices on 24 Dec 2026. First slice is internal draft/accepted quote and external invoice/verified settlement tracking; no automatic collection, accounting-provider selection, live invoice, tax assumption or customer portal is authorized.
 - PAY-001 private quote draft schema is a bounded internal-draft candidate only. Service role may read but cannot directly mutate the private table; the private definer writer rechecks admin and locks the project, with a service-only public invoker wrapper. No runtime use, acceptance, invoice, or money movement. Production retention and cleanup compatibility must be approved before activation.
 
+- ADM-009 attention dashboard extension: use existing ADM-005 follow-up dates as Tallinn civil dates, separate overdue from today and the next seven days, exclude closed projects, and show bounded earliest rows with explicit overflow and unavailable states. Current administrator-only read boundary, project management first and inquiries second, recent work panels unchanged. This is a local candidate until reviewed, hosted CI and production verification; no new schema or side effects.
+
+- ADM-006 current isolated routing checkpoint supersedes earlier preflight-only notes: #111 main CI 51489546260 passed. The owner-approved separate rootwise.site test received terminal SMTP 550 5.1.1 on its single authorized message. Domain routing was subsequently shown enabled, but the exact test rule and catch-all remained disabled; no second test, automated inbound activation or successful recipient/authentication evidence. Keep current EventNexus apex mail and Reply-To unchanged; further live tests require separate authorization.
+
+- PAY-001 #124 exact main `2272cf8105a0eac43dd03847f42bb1b92f6f9d26` canonical CI 51826054774 passed. Dedicated history-preserving atomic release planner is verified in isolated CI; real production database still has no billing schema. Production restricted direct connection remains unverified; encrypted backup tooling was proven with synthetic data, but no production backup or isolated real-data recovery exists. Keep all production billing activation gates off and require separate authorization; inbound reply isolation remains its own unresolved gate.
+
 ## Quality Bar
 
 The project should feel like a capable company building serious systems, not a generic AI landing page. Content, design, and engineering choices should support trust, clarity, and practical delivery.
