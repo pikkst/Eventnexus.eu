@@ -1,5 +1,12 @@
 import type { AdminSession } from '../auth/session';
 import { getSupabaseServerClient } from '../supabase/server';
+import {
+  FOLLOW_UP_STATUSES,
+  followUpWindow,
+  matchesFollowUp,
+  type CalendarWindow,
+  type FollowUpBucket,
+} from './project-follow-up';
 
 export const BOARD_PAGE_SIZE = 25;
 const MAX_PAGE = 500;
@@ -50,6 +57,10 @@ export const choices = {
     '15000_plus': '€15,000+',
     not_sure_yet: 'Not sure yet',
   },
+  follow_up: {
+    overdue: 'Overdue',
+    upcoming: 'Today and next 7 days',
+  },
 } as const;
 
 export type FilterKey = keyof typeof choices;
@@ -59,6 +70,7 @@ export const filterLabels: Record<FilterKey, string> = {
   type: 'Project type',
   timeline: 'Timeline',
   budget: 'Budget',
+  follow_up: 'Follow-up date',
 };
 
 export interface BoardRow {
@@ -72,6 +84,7 @@ export interface BoardRow {
   status: string;
   createdAt: string;
   updatedAt: string;
+  followUpDate?: string;
 }
 
 type Failure = {
@@ -102,15 +115,15 @@ export function parseBoardFilters(params: URLSearchParams): Filters | null {
     'type',
     'timeline',
     'budget',
+    'follow_up',
     'from',
     'to',
     'page',
   ] as const;
   if (keys.some((key) => params.getAll(key).length > 1)) return null;
-  const [status, type, timeline, budget, from, to, pageCode] = keys.map(
-    (key) => params.get(key) ?? ''
-  );
-  const filterValues = { status, type, timeline, budget };
+  const [status, type, timeline, budget, follow_up, from, to, pageCode] =
+    keys.map((key) => params.get(key) ?? '');
+  const filterValues = { status, type, timeline, budget, follow_up };
   if (
     (Object.keys(choices) as FilterKey[]).some(
       (key) =>
@@ -143,7 +156,15 @@ export function boardLabel(key: FilterKey, value: string | null) {
     : value.replaceAll('_', ' ');
 }
 
-function decodeRow(value: unknown): BoardRow | null {
+type FollowUpContext = {
+  bucket: FollowUpBucket;
+  window: CalendarWindow;
+  status: string;
+};
+function decodeRow(
+  value: unknown,
+  followUp?: FollowUpContext
+): BoardRow | null {
   if (!value || typeof value !== 'object') return null;
   const row = value as Record<string, unknown>;
   const { id, lead_id, status, created_at, updated_at, lead } = row;
@@ -182,6 +203,18 @@ function decodeRow(value: unknown): BoardRow | null {
     return null;
   const field = (key: string) =>
     typeof embedded?.[key] === 'string' ? embedded[key] : null;
+  const followUpDate =
+    followUp &&
+    matchesFollowUp(
+      status,
+      row.follow_up_date,
+      followUp.bucket,
+      followUp.window
+    ) &&
+    (!followUp.status || status === followUp.status)
+      ? row.follow_up_date
+      : undefined;
+  if (followUp && !followUpDate) return null;
   return {
     id,
     leadId: embedded ? lead_id : null,
@@ -193,23 +226,42 @@ function decodeRow(value: unknown): BoardRow | null {
     status,
     createdAt: created_at,
     updatedAt: updated_at,
+    ...(followUpDate ? { followUpDate } : {}),
   };
 }
 
 export async function readProjectBoard(
   admin: AdminSession | null | undefined,
-  params: URLSearchParams
+  params: URLSearchParams,
+  now = new Date()
 ): Promise<BoardResult> {
   if (!isAdmin(admin)) return { kind: 'forbidden' };
   const filters = parseBoardFilters(params);
   if (!filters) return { kind: 'invalid_filters' };
   if (process.env.SUPABASE_MOCK_MODE === 'true') return { kind: 'unavailable' };
   try {
-    const { status, type, timeline, budget, from, to, page } = filters;
+    const { status, type, timeline, budget, follow_up, from, to, page } =
+      filters;
+    const window = follow_up ? followUpWindow(now) : null;
+    if (follow_up && !window) return { kind: 'unavailable' };
+    const followUp: FollowUpContext | undefined = window
+      ? { bucket: follow_up as FollowUpBucket, window, status }
+      : undefined;
     const join = type || timeline || budget ? '!inner' : '';
     let query = getSupabaseServerClient()
       .from('projects')
-      .select(`${baseColumns},lead:${leadRelation}${join}(${embeddedColumns})`);
+      .select(
+        `${baseColumns}${followUp ? ',follow_up_date' : ''},lead:${leadRelation}${join}(${embeddedColumns})`
+      );
+    if (followUp) {
+      query = query.in('status', [...FOLLOW_UP_STATUSES]);
+      query =
+        followUp.bucket === 'overdue'
+          ? query.lt('follow_up_date', followUp.window.today)
+          : query
+              .gte('follow_up_date', followUp.window.today)
+              .lte('follow_up_date', followUp.window.through);
+    }
     if (status) query = query.eq('status', status);
     if (type) query = query.eq('lead.project_type', type);
     if (timeline) query = query.eq('lead.timeline', timeline);
@@ -222,17 +274,39 @@ export async function readProjectBoard(
     }
     const start = (page - 1) * BOARD_PAGE_SIZE;
     const { data, error } = await query
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
+      .order(followUp ? 'follow_up_date' : 'created_at', {
+        ascending: Boolean(followUp),
+      })
+      .order('id', { ascending: Boolean(followUp) })
       .range(start, start + BOARD_PAGE_SIZE);
     if (error || !Array.isArray(data) || data.length > BOARD_PAGE_SIZE + 1)
       return { kind: 'unavailable' };
-    const rows = data.map(decodeRow);
-    if (rows.some((row) => row === null)) return { kind: 'unavailable' };
+    const decoded = data.map((value) => decodeRow(value, followUp));
+    if (decoded.some((row) => row === null)) return { kind: 'unavailable' };
+    const rows = decoded.filter((row) => row !== null);
+    if (followUp) {
+      // Verify ordered page including the lookahead row; never re-sort a page
+      // locally when the database's pagination boundary would be different.
+      const ids = new Set<string>();
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const id = row.id.toLowerCase();
+        if (ids.has(id)) return { kind: 'unavailable' };
+        ids.add(id);
+        const previous = rows[i - 1];
+        if (
+          previous &&
+          (previous.followUpDate! > row.followUpDate! ||
+            (previous.followUpDate === row.followUpDate &&
+              previous.id.toLowerCase() >= id))
+        )
+          return { kind: 'unavailable' };
+      }
+    }
     return {
       kind: 'ok',
       filters,
-      rows: rows.filter((row) => row !== null).slice(0, BOARD_PAGE_SIZE),
+      rows: rows.slice(0, BOARD_PAGE_SIZE),
       hasNext: rows.length > BOARD_PAGE_SIZE && page < MAX_PAGE,
     };
   } catch {
