@@ -443,9 +443,9 @@ Complete the ADM-004 project-board prioritization workflow and ADM-009.1 dashboa
 
 **EST:** 2 SP
 
-**RT:** Merged in #126; exact PR CI 51874639265 passed. Main CI 51881301390 in progress at the rebase checkpoint; live smoke pending.
+**RT:** Merged in #126; exact PR CI 51874639265 passed. Main CI 51881301390 subsequently passed; live smoke pending.
 
-**QA:** Local candidate (26 Dec): 14/14 board unit/SDK cases, 16/16 focused dashboard/board browser and API cases across desktop and 390 px (initial mobile dev-toolbar pointer interception corrected with accessible Enter activation; exact changed case rerun 2/2), and 2/2 additional real production-build Wrangler Pages preview checks (desktop pointer and Pixel 5 touch tap, no development toolbar). Shared Tallinn window and closed-status exclusion, ordered 25+1 pagination, strict filter rejection, existing board/API compatibility, empty and unavailable distinct, actual page 2 and role/no-store/noindex verified. All tests use synthetic upstream; no production data. Format, lint, Astro check and actual build passed. Exact PR CI 51874639265 passed; merged main 2e496dcc925d6023be9af439d9abc343ec329848. Main CI 51881301390 and independent live acceptance pending at the next rebase checkpoint.
+**QA:** Local candidate (26 Dec): 14/14 board unit/SDK cases, 16/16 focused dashboard/board browser and API cases across desktop and 390 px (initial mobile dev-toolbar pointer interception corrected with accessible Enter activation; exact changed case rerun 2/2), and 2/2 additional real production-build Wrangler Pages preview checks (desktop pointer and Pixel 5 touch tap, no development toolbar). Shared Tallinn window and closed-status exclusion, ordered 25+1 pagination, strict filter rejection, existing board/API compatibility, empty and unavailable distinct, actual page 2 and role/no-store/noindex verified. All tests use synthetic upstream; no production data. Format, lint, Astro check and actual build passed. Exact PR CI 51874639265 passed; merged main 2e496dcc925d6023be9af439d9abc343ec329848. Main CI 51881301390 subsequently passed; independent live acceptance pending.
 
 - [ ] Task ID: ADM-004.1
 
@@ -480,7 +480,40 @@ Complete the existing ADM-003/ADM-004 inquiry browsing workflow. The authenticat
 
 **CI correction checkpoint (26 Dec):** [#127 CI 51887611957](https://github.com/pikkst/Eventnexus.eu/actions/runs/51887611957), exact head `b3f69f42ad0668f46daf54883a0792fb871baaf3`: Quality passed; Supabase applied 24 migrations, RLS and 24 Python checks passed, then the disposable PostgreSQL guard rejected the actual CLI fallback image `ghcr.io/supabase/postgres:17.12.0.012` after ECR pull retries (pull log digest `sha256:407e2a430da86b95e9bd135dc2fab113265a6074d9c64b20e4f098829c98f626`). E2E did not run. Official pinned [CLI 3.8.0 registry resolver](https://github.com/supabase/cli/blob/edb86b937cc7130d711efe9f4e3015289c31dc5b/apps/cli/src/command-internal/docker-registry.ts) tries ECR then GHCR with the exact same image/tag; its [bundled service image](https://github.com/supabase/cli/blob/edb86b937cc7130d711efe9f4e3015289c31dc5b/apps/cli/src/shared/services/Dockerfile#L10) is that PG17 tag. The test-only correction accepts the two exact official mirror paths with anchored ASCII numeric PG17 tag grammar; Docker Hub, arbitrary overrides, digest suffixes, other paths/majors and spoofed registries remain refused. Container/project/config/port/network, SQL identity and in-container live session challenge are unchanged, as are all disposable and teardown checks. Local regression reproduced the original GHCR refusal, then the actual canonical Python discovery passed 26/26, including the fallback success and 20 adversarial rejected image references before any container exec. No Docker daemon, native PostgreSQL or Supabase CLI present in this isolated workspace; actual hosted fallback connection and concurrency/release checks require a fresh exact-head CI. This is not a digest attestation or production approval; no app/runtime/schema/inquiry code changed.
 
+**Hosted acceptance (26 Dec):** Corrected #127 exact head `0d7419c4df1a6ffba3beadd8fe77ec1aba5edc98` [CI 51891158817](https://github.com/pikkst/Eventnexus.eu/actions/runs/51891158817) succeeded; merged main `86dbb0ee7c8b2524f55f65481630ea78cc51f448` [CI 51903835501](https://github.com/pikkst/Eventnexus.eu/actions/runs/51903835501) all three jobs succeeded (325 default + 88 opt-in browser checks, 24 migrations, 26 pure Python checks and actual disposable DB proofs). Separately authorized live smoke remains pending.
+
 - [ ] Task ID: ADM-004.2
+
+### ADM-004.3: Show project associations in the inquiry workflow
+
+#### Task Description
+
+New submissions and managed projects are distinct records. The existing inquiry status is not a project lifecycle status, and a converted inquiry still shows the original submission status. Make the observed association visible on the inbox and inquiry detail so an administrator can navigate an already-linked project without invoking the existing idempotent create/open POST.
+
+#### User Story
+
+> As an administrator, I want to see whether an inquiry already has a managed project and open that project directly so I can avoid confusing an old submitted inquiry with new unhandled work.
+
+#### Acceptance Criteria
+
+- Existing inbox pages and exact lookup show the original inquiry status explicitly, and distinguish linked project, no linked project from a successful read, and unavailable association. Detail of an already-linked inquiry opens the exact project through a normal GET link; a known unlinked inquiry retains the existing deliberate create/open action.
+- One server-only batch GET of only `id,lead_id` for current displayed validated inquiry IDs (maximum 25; no lookahead row, no empty query). Bound the response to requested IDs plus one sentinel; reject wrong IDs, duplicate associations/projects, malformed or oversized responses as unavailable, without partial links or implying absence.
+- Verified current admin role and existing no-store/noindex/private referrer rules remain. Failed association reads leave the inquiry readable, visibly unknown and without create/open action. No application write, automatic conversion, new schema, provider, payment or communication in this change. Preserve the existing create/open POST, origin guard, unique relationship and replay behavior when explicitly invoked. Association is a current query observation, not an atomic snapshot or reservation.
+- Existing dashboard preview, ordered pagination, exact request lookup, detail contact boundary and existing project lifecycle remain unchanged.
+
+#### Definition of Done
+
+- SDK tests verify exact request, narrow fields, row/ID validation, role and input denial, empty and failed states.
+- Actual built desktop and 390 px Pixel 5 browser/HTTP tests verify list and detail association display, direct GET/touch navigation to the project and no write, unavailable/malformed behavior and existing intentional create/reopen workflow. Lint, format, type check and production build pass.
+- Exact hosted CI succeeds and separately authorized read-only live acceptance is performed; no live writes or automatic conversion.
+
+**EST:** 2 SP
+
+**RT:** Local bounded implementation and focused testing complete; hosted CI and live acceptance pending.
+
+**QA:** Exact main `86dbb0ee7c8b2524f55f65481630ea78cc51f448`; canonical built-config focused invocation passed 50/50 (10 real built Worker browser/HTTP including true desktop click and Pixel 5 touch to actual synthetic project detail, 8 association SDK, 26 prior inquiry, 6 synthetic intake). The original inquiry status is distinct; batch query includes only the 25 visible IDs excluding the lookahead, no extra contact fields; exact older-page lookup, known/unknown, malformed and empty cases and denied access tested. Existing creation/board route test initially timed out at its unchanged 30s boundary after adding two extra navigation assertions; moved the new post-creation association check into an independent HTTP case, preserving original creation/replay/board assertions and no timeout increases/skips. Final focused existing creation, separate post-create read and dashboard browser/API regression passed 22/22 with retries=0. Lint, Astro check (0 errors, 0 warnings, one pre-existing contact hint), real build, formatting and whitespace checks passed. Synthetic upstream only; no real records, mail, payment, schema or runtime activation. Hosted exact-head and separate live read-only acceptance remain pending.
+
+- [ ] Task ID: ADM-004.3
 
 ### ADM-005: Build admin project detail view with status management
 
