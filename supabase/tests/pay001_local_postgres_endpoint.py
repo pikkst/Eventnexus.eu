@@ -60,7 +60,10 @@ def validate_docker_mapping(endpoint, info, project_root):
     require(info.get("project") == PROJECT_ID and info.get("workdir") == str(project_root.resolve()),
             "container project/workdir label mismatch")
     image = info.get("image")
-    require(isinstance(image, str) and re.fullmatch(r"public\.ecr\.aws/supabase/postgres:17\.\d+(?:\.\d+){1,2}", image) is not None,
+    # Supabase CLI v3.8.0 docker-registry.ts tries ECR then GHCR with the
+    # same image/tag. Keep only the two reviewed mirror paths (no third
+    # Docker Hub fallback, arbitrary overrides, digest suffixes or other majors).
+    require(isinstance(image, str) and re.fullmatch(r"(?:public\.ecr\.aws|ghcr\.io)/supabase/postgres:17\.[0-9]+(?:\.[0-9]+){1,2}", image) is not None,
             "unexpected local PostgreSQL image")
     ports = info.get("ports")
     require(isinstance(ports, dict), "missing published ports")

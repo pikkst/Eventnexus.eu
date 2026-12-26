@@ -60,6 +60,49 @@ class LocalEndpointTests(unittest.TestCase):
         loopback["ports"]["5432/tcp"] = [{"HostIp": "127.0.0.1", "HostPort": "54330"}]
         self.assertEqual(validate_docker_mapping(self.nat, loopback, self.root), "a" * 64)
 
+    def test_official_ghcr_fallback_is_the_same_local_container_proof(self):
+        image = "ghcr.io/supabase/postgres:17.12.0.012"
+        info = {**self.info, "image": image}
+        self.assertEqual(validate_docker_mapping(self.nat, info, self.root), "a" * 64)
+        with patch("pay001_local_postgres_endpoint.subprocess.run") as run:
+            run.side_effect = [subprocess.CompletedProcess([], 0, json.dumps(info), ""),
+                               subprocess.CompletedProcess([], 0, "t\n", "")]
+            self.assertEqual(self.prove(), "verified-local-supabase-nat")
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(run.call_args.args[0][-1], challenge_sql(123, self.app))
+
+    def test_image_registry_and_tag_are_strict_before_any_container_exec(self):
+        # The CLI may try unqualified Docker Hub as a further fallback, but
+        # this disposable proof only trusts the two reviewed mirror names.
+        unexpected = (
+            "ghcr.io.evil.example/supabase/postgres:17.12.0.012",
+            "public.ecr.aws.evil.example/supabase/postgres:17.12.0.012",
+            "registry.example/ghcr.io/supabase/postgres:17.12.0.012",
+            "ghcr.io/other/postgres:17.12.0.012",
+            "ghcr.io/supabase/cli/postgres:17.12.0.012",
+            "ghcr.io/supabase/postgres-extra:17.12.0.012",
+            "ghcr.io/supabase/postgres:18.12.0.012",
+            "ghcr.io/supabase/postgres:16.12.0.012",
+            "ghcr.io/supabase/postgres:latest",
+            "ghcr.io/supabase/postgres:17.12",
+            "ghcr.io/supabase/postgres:17.12.0.012.1",
+            "ghcr.io/supabase/postgres:17.12.0.012-orioledb",
+            "ghcr.io/supabase/postgres:17.12.0.012@sha256:" + "a" * 64,
+            "ghcr.io/supabase/postgres@sha256:" + "a" * 64,
+            "sha256:" + "a" * 64,
+            "docker.io/supabase/postgres:17.12.0.012",
+            "supabase/postgres:17.12.0.012",
+            "ghcr.io/supabase/postgres:17.１２.0.012",
+            "ghcr.io/supabase/postgres:17.12.0.012\n",
+            None,
+        )
+        for image in unexpected:
+            with self.subTest(image=image), patch("pay001_local_postgres_endpoint.subprocess.run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, json.dumps({**self.info, "image": image}), "")
+                with self.assertRaisesRegex(RuntimeError, "unexpected local PostgreSQL image"):
+                    self.prove()
+                self.assertEqual(run.call_count, 1)
+
     def test_wrong_container_metadata_denied(self):
         for changes in ({"name": "/other-db"}, {"project": "other"}, {"workdir": "/unrelated"},
                         {"id": "abc"}, {"running": False}, {"image": "other/postgres:17.12.0.012"},

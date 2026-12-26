@@ -3,6 +3,7 @@ import { getSupabaseServerClient } from '../supabase/server';
 
 const INBOX_COLUMNS = 'id,created_at,status,project_title';
 export const INBOX_LIMIT = 25;
+const MAX_INBOX_PAGE = 500;
 const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
 interface InboxLead {
@@ -31,7 +32,63 @@ function isInboxLead(value: unknown): value is InboxLead {
   );
 }
 
-/** Read the original intake rows only after server-side role resolution. */
+/** Shared minimal projection; called only after verified server-side admin role. */
+async function readInboxRows(
+  reference: string,
+  count: number,
+  offset?: number
+): Promise<InboxLead[] | null> {
+  // A mocked client must never make an enabled inbox look genuinely empty.
+  if (process.env.SUPABASE_MOCK_MODE === 'true') return null;
+  try {
+    let query = getSupabaseServerClient()
+      .from('project_leads')
+      .select(INBOX_COLUMNS);
+    if (reference) query = query.eq('id', reference.toLowerCase());
+    query = query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false });
+    const { data, error } = await (offset === undefined
+      ? query.limit(count)
+      : query.range(offset, offset + count - 1));
+    if (
+      error ||
+      !Array.isArray(data) ||
+      data.length > count ||
+      !data.every(isInboxLead)
+    )
+      return null;
+
+    // Preserve database pagination order. Reject duplicate IDs, wrong lookup
+    // identity and obviously disordered pages, rather than reordering results.
+    const seen = new Set<string>();
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i];
+      const id = row.id.toLowerCase();
+      const previous = data[i - 1];
+      if (seen.has(id) || (reference && id !== reference.toLowerCase()))
+        return null;
+      if (
+        previous &&
+        (Date.parse(previous.created_at) < Date.parse(row.created_at) ||
+          (previous.created_at === row.created_at &&
+            previous.id.toLowerCase() <= id))
+      )
+        return null;
+      seen.add(id);
+    }
+    return data.map(({ id, created_at, status, project_title }) => ({
+      id,
+      created_at,
+      status,
+      project_title,
+    }));
+  } catch {
+    return null;
+  }
+}
+
+/** Existing bounded recent/dashboard read (no pagination lookahead). */
 export async function readLeadInbox(
   admin: AdminSession | null | undefined,
   rawReference: string | null,
@@ -41,40 +98,65 @@ export async function readLeadInbox(
 
   const reference = rawReference?.trim() || '';
   if (reference && !UUID.test(reference)) return { kind: 'invalid_reference' };
+  const count = reference ? 1 : Math.min(INBOX_LIMIT, limit);
+  if (!Number.isSafeInteger(count) || count < 1) return { kind: 'unavailable' };
+  const leads = await readInboxRows(reference, count);
+  return leads === null
+    ? { kind: 'unavailable' }
+    : { kind: 'ok', reference, leads };
+}
 
-  // A mocked client must never make an enabled inbox look genuinely empty.
-  if (process.env.SUPABASE_MOCK_MODE === 'true') {
-    return { kind: 'unavailable' };
-  }
-
-  try {
-    let query = getSupabaseServerClient()
-      .from('project_leads')
-      .select(INBOX_COLUMNS);
-    if (reference) query = query.eq('id', reference.toLowerCase());
-
-    const { data, error } = await query
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(reference ? 1 : Math.min(INBOX_LIMIT, limit));
-
-    if (error || !Array.isArray(data) || !data.every(isInboxLead)) {
-      return { kind: 'unavailable' };
+type InboxPageResult =
+  | {
+      kind: 'ok';
+      reference: string;
+      leads: InboxLead[];
+      page: number;
+      hasNext: boolean;
+      atLimit: boolean;
     }
+  | Exclude<InboxResult, { kind: 'ok' }>
+  | { kind: 'invalid_page' };
 
-    return {
-      kind: 'ok',
-      reference,
-      leads: data.map(({ id, created_at, status, project_title }) => ({
-        id,
-        created_at,
-        status,
-        project_title,
-      })),
-    };
-  } catch {
-    return { kind: 'unavailable' };
+/** Paginated inquiry list driven only by validated server-side URL parameters. */
+export async function readLeadInboxPage(
+  admin: AdminSession | null | undefined,
+  params: URLSearchParams
+): Promise<InboxPageResult> {
+  if (admin?.role !== 'admin' || !admin.user?.id) return { kind: 'forbidden' };
+  if (params.getAll('reference').length > 1)
+    return { kind: 'invalid_reference' };
+  if (params.getAll('page').length > 1) return { kind: 'invalid_page' };
+  const reference = params.get('reference')?.trim() || '';
+  if (reference && !UUID.test(reference)) return { kind: 'invalid_reference' };
+  const code = params.get('page');
+  if (code !== null && !/^[1-9]\d{0,2}$/.test(code))
+    return { kind: 'invalid_page' };
+  const page = code === null ? 1 : Number(code);
+  if (page > MAX_INBOX_PAGE || (reference && page !== 1))
+    return { kind: 'invalid_page' };
+
+  if (reference) {
+    const result = await readLeadInbox(admin, reference);
+    return result.kind === 'ok'
+      ? { ...result, page: 1, hasNext: false, atLimit: false }
+      : result;
   }
+
+  const rows = await readInboxRows(
+    '',
+    INBOX_LIMIT + 1,
+    (page - 1) * INBOX_LIMIT
+  );
+  if (rows === null) return { kind: 'unavailable' };
+  return {
+    kind: 'ok',
+    reference: '',
+    leads: rows.slice(0, INBOX_LIMIT),
+    page,
+    hasNext: rows.length > INBOX_LIMIT && page < MAX_INBOX_PAGE,
+    atLimit: rows.length > INBOX_LIMIT && page === MAX_INBOX_PAGE,
+  };
 }
 
 const DETAIL_TEXT_FIELDS = [
