@@ -1,14 +1,11 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { INBOX_LIMIT, readLeadInbox } from '../../lib/admin/lead-inbox';
+import { INBOX_LIMIT, readLeadInboxPage } from '../../lib/admin/lead-inbox';
 import type { AdminSession } from '../../lib/auth/session';
 
 export const prerender = false;
 const { admin } = Astro.locals as { admin?: AdminSession };
-const inbox = await readLeadInbox(
-  admin,
-  Astro.url.searchParams.get('reference')
-);
+const inbox = await readLeadInboxPage(admin, Astro.url.searchParams);
 
 if (inbox.kind === 'forbidden') {
   return new Response(null, {
@@ -19,8 +16,10 @@ if (inbox.kind === 'forbidden') {
 
 Astro.response.headers.set('Cache-Control', 'no-store');
 Astro.response.headers.set('X-Robots-Tag', 'noindex');
+Astro.response.headers.set('Referrer-Policy', 'same-origin');
 if (inbox.kind === 'unavailable') Astro.response.status = 503;
-if (inbox.kind === 'invalid_reference') Astro.response.status = 400;
+if (inbox.kind === 'invalid_reference' || inbox.kind === 'invalid_page')
+  Astro.response.status = 400;
 const submittedAt = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -41,9 +40,8 @@ const submittedAt = new Intl.DateTimeFormat('en-GB', {
       Project inquiries
     </h1>
     <p class="mt-3 text-slate-600">
-      Open an inquiry to read the submitted answers. The latest {INBOX_LIMIT}
-      requests are listed below. Use the ID from the notification email to find an
-      older inquiry.
+      Open an inquiry to read the submitted answers. Browse {INBOX_LIMIT}
+      inquiries per page, newest first, or find a specific request by its ID.
     </p>
 
     <form method="get" action="/admin/leads" class="mt-7">
@@ -70,7 +68,7 @@ const submittedAt = new Intl.DateTimeFormat('en-GB', {
           href="/admin/leads"
           class="text-sm font-semibold text-primary underline"
         >
-          Show recent requests
+          Show latest requests
         </a>
       </div>
     </form>
@@ -90,11 +88,20 @@ const submittedAt = new Intl.DateTimeFormat('en-GB', {
         >
           Enter the full request ID from the notification email.
         </p>
+      ) : inbox.kind === 'invalid_page' ? (
+        <p
+          role="alert"
+          class="mt-8 rounded border border-red-200 bg-red-50 p-4 text-red-900"
+        >
+          Invalid page. Open the latest requests or find a request by ID.
+        </p>
       ) : inbox.leads.length === 0 ? (
         <p class="mt-8 text-slate-700">
           {inbox.reference
             ? 'No request matches this ID.'
-            : 'No inquiries yet.'}
+            : inbox.page > 1
+              ? 'No inquiries on this page. Return to an earlier page or show the latest requests.'
+              : 'No inquiries yet.'}
         </p>
       ) : (
         <ul class="mt-8 space-y-3">
@@ -122,6 +129,44 @@ const submittedAt = new Intl.DateTimeFormat('en-GB', {
           ))}
         </ul>
       )
+    }
+    {
+      inbox.kind === 'ok' &&
+        !inbox.reference &&
+        (inbox.page > 1 || inbox.hasNext || inbox.atLimit) && (
+          <nav
+            class="mt-6 flex flex-wrap items-center gap-4"
+            aria-label="Inquiry pages"
+          >
+            {inbox.page > 1 && (
+              <a
+                class="font-semibold text-primary underline"
+                href={
+                  inbox.page === 2
+                    ? '/admin/leads'
+                    : '/admin/leads?page=' + (inbox.page - 1)
+                }
+              >
+                Previous page
+              </a>
+            )}
+            <span>Page {inbox.page}</span>
+            {inbox.hasNext && (
+              <a
+                class="font-semibold text-primary underline"
+                href={'/admin/leads?page=' + (inbox.page + 1)}
+              >
+                Next page
+              </a>
+            )}
+            {inbox.atLimit && (
+              <p class="basis-full text-sm text-slate-600">
+                The browsing limit has been reached. Use the exact request ID to
+                open an older inquiry.
+              </p>
+            )}
+          </nav>
+        )
     }
   </section>
 </BaseLayout>

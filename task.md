@@ -443,11 +443,42 @@ Complete the ADM-004 project-board prioritization workflow and ADM-009.1 dashboa
 
 **EST:** 2 SP
 
-**RT:** Local bounded implementation and testing complete; hosted CI and live smoke pending.
+**RT:** Merged in #126; exact PR CI 51874639265 passed. Main CI 51881301390 in progress at the rebase checkpoint; live smoke pending.
 
-**QA:** Local candidate (26 Dec): 14/14 board unit/SDK cases, 16/16 focused dashboard/board browser and API cases across desktop and 390 px (initial mobile dev-toolbar pointer interception corrected with accessible Enter activation; exact changed case rerun 2/2), and 2/2 additional real production-build Wrangler Pages preview checks (desktop pointer and Pixel 5 touch tap, no development toolbar). Shared Tallinn window and closed-status exclusion, ordered 25+1 pagination, strict filter rejection, existing board/API compatibility, empty and unavailable distinct, actual page 2 and role/no-store/noindex verified. All tests use synthetic upstream; no production data. Format, lint, Astro check and actual build passed; hosted CI and independent live acceptance still pending.
+**QA:** Local candidate (26 Dec): 14/14 board unit/SDK cases, 16/16 focused dashboard/board browser and API cases across desktop and 390 px (initial mobile dev-toolbar pointer interception corrected with accessible Enter activation; exact changed case rerun 2/2), and 2/2 additional real production-build Wrangler Pages preview checks (desktop pointer and Pixel 5 touch tap, no development toolbar). Shared Tallinn window and closed-status exclusion, ordered 25+1 pagination, strict filter rejection, existing board/API compatibility, empty and unavailable distinct, actual page 2 and role/no-store/noindex verified. All tests use synthetic upstream; no production data. Format, lint, Astro check and actual build passed. Exact PR CI 51874639265 passed; merged main 2e496dcc925d6023be9af439d9abc343ec329848. Main CI 51881301390 and independent live acceptance pending at the next rebase checkpoint.
 
 - [ ] Task ID: ADM-004.1
+
+### ADM-004.2: Paginated read-only inquiry inbox
+
+#### Task Description
+
+Complete the existing ADM-003/ADM-004 inquiry browsing workflow. The authenticated inbox previously returned only the latest 25 submissions and required an exact ID (often from a notification email) to locate an older inquiry. Add a bounded server-side navigation path through the existing inquiry list without depending on email delivery or converting any inquiry to a project.
+
+#### User Story
+
+> As an administrator, I want to browse earlier inquiries in the protected inbox and still find a known request by exact ID so that I can review all reachable incoming work without relying on mail or manually collecting reference IDs.
+
+#### Acceptance Criteria
+
+- Existing inbox displays up to 25 inquiry rows per bounded page, querying 25+1 ordered by submission timestamp/ID descending. Previous/next links preserve the page; a page limit is explicit if additional rows exist at the limit. Dashboard preview continues to use its existing five-row query.
+- Keep exact UUID lookup independent of list pagination; selecting a request resets the page and returns at most the exact matching inquiry. Reject malformed or duplicate page/reference parameters and incompatible page/reference combinations before querying.
+- Preserve current verified administrator-only server-side role resolution, minimal ID/date/status/title projection, escaped text, no-store/noindex and private referrer behavior, and existing inquiry detail links. No contact fields, new schema, writes, mail, payment or provider access.
+- Distinguish genuine empty list, empty older page, missing exact request, invalid parameters and unavailable/malformed upstream; reject duplicate/wrong-ID/over-limit responses rather than showing partial or misleading results. No total count or transactional snapshot across pages is claimed.
+
+#### Definition of Done
+
+- SDK tests verify exact projected columns, deterministic ordering, bounded range, preview compatibility, denied role, strict validation, lookup and failure/empty cases.
+- Actual desktop and 390 px mobile browser tests verify page movement, older exact lookup, privacy/links, protected routes and responsive layout; format, lint, type check and production build pass.
+- Exact hosted CI succeeds and separately authorized production read-only smoke is performed. No live record creation, messages or production schema changes.
+
+**EST:** 2 SP
+
+**RT:** Local independent implementation and focused testing complete; hosted CI and live verification pending.
+
+**QA:** Local candidate (26 Dec): 38/38 focused SDK, original intake-observability and actual desktop/390 px browser/API tests passed; 6/6 additional real built Wrangler Pages preview tests passed including desktop pointer and Pixel 5 touch activation of Next page. Tests confirm 25+1 exact query/ordering, older request navigation, exact ID lookup/reset, unchanged five-row dashboard query, contact-field exclusion, denied access, invalid/duplicate parameters, empty/overflow/malformed/unavailable states and desktop/mobile layout. Synthetic-only upstream; no production data read. Format, repository lint, Astro check and actual build passed. Candidate began on exact main ee22b7fc997d67e3d1fc987e56c94df9b36309a3 with #126 open; rebased on merged main 2e496dcc925d6023be9af439d9abc343ec329848 without altering the reviewed runtime blobs. Canonical Playwright built configuration explicitly selects the built Worker fixture, preserving the local dev selection. Rebased exact-main verification (26 Dec): canonical built-config test invocation passed 52/52 (38 inquiry/intake/SDK cases including actual built Worker pointer and Pixel 5 tap with its independent fixture and the canonical outer Worker active, plus 14 existing board unit cases); separate existing dashboard/board browser/API regression passed 18/18 using its unchanged synthetic Astro fixture. No retries/skips. Repository lint, Astro check (0 errors, 0 warnings, one existing contact-page hint), actual build and formatting passed. Hosted CI and separately authorized live smoke remain pending.
+
+- [ ] Task ID: ADM-004.2
 
 ### ADM-005: Build admin project detail view with status management
 
@@ -756,7 +787,7 @@ Extend the admin landing dashboard with a bounded read-only attention queue usin
 
 **QA:** Local candidate verification (26 Dec): 20/20 targeted tests passed (12 HTTP/role/date/response checks and 8 actual Chromium desktop/390 px browser checks). Includes Tallinn midnight/DST/leap boundaries, strict query shape, closed/invalid data rejection, concurrent conflicting dates, bounded overflow, partial outage and genuine empty, escaped action/title, no-store/noindex and project navigation. Synthetic upstream only; no real records read. Hosted CI and production acceptance pending.
 
-**Integration checkpoint (26 Dec):** [#125](https://github.com/pikkst/Eventnexus.eu/pull/125) exact PR CI [51867677103](https://github.com/pikkst/Eventnexus.eu/actions/runs/51867677103) succeeded and merged to main `ee22b7fc997d67e3d1fc987e56c94df9b36309a3`. Main CI [51871074808](https://github.com/pikkst/Eventnexus.eu/actions/runs/51871074808) was in progress at the start of ADM-004.1; no production smoke performed here.
+**Integration checkpoint (26 Dec):** [#125](https://github.com/pikkst/Eventnexus.eu/pull/125) exact PR CI [51867677103](https://github.com/pikkst/Eventnexus.eu/actions/runs/51867677103) succeeded and merged to main `ee22b7fc997d67e3d1fc987e56c94df9b36309a3`. Main CI [51871074808](https://github.com/pikkst/Eventnexus.eu/actions/runs/51871074808) was in progress at the start of ADM-004.1 and later succeeded; no production smoke performed here.
 
 - [ ] Task ID: ADM-009.1
 
