@@ -704,6 +704,12 @@ const stub = createServer((req, res) => {
         },
       ]);
     }
+    if (
+      url.searchParams.get('lead_id') === 'in.(' + fixtureLead.id + ')' &&
+      url.searchParams.get('select') === 'id,lead_id' &&
+      url.searchParams.get('limit') === '2'
+    )
+      return json(linked ? [{ id, lead_id: fixtureLead.id }] : []);
     if (url.searchParams.get('lead_id') === 'eq.' + fixtureLead.id)
       return json(linked ? [{ id, lead_id: fixtureLead.id }] : []);
     const filter = url.searchParams.get('id');
@@ -1813,6 +1819,37 @@ test('admin creates a project from its inquiry and repeated requests open the sa
     }
   );
   expect(absent.status()).toBe(404);
+});
+
+test('a newly created project association is subsequently readable without another POST', async ({
+  request,
+}) => {
+  const priorLinked = linked;
+  const priorPosts = projectPosts;
+  linked = false;
+  try {
+    const inquiry = base + '/admin/leads/' + fixtureLead.id;
+    const headers = { Cookie: cookie('admin') };
+    const before = await request.get(inquiry, { headers });
+    expect(before.status()).toBe(200);
+    expect(await before.text()).toContain('Create or open project');
+    const create = await request.post(inquiry + '/project', {
+      headers: { ...headers, Origin: base },
+      maxRedirects: 0,
+    });
+    expect(create.status()).toBe(303);
+    expect(create.headers().location).toBe('/admin/projects/' + id);
+    expect(projectPosts).toBe(priorPosts + 1);
+    const after = await request.get(inquiry, { headers });
+    expect(after.status()).toBe(200);
+    const html = await after.text();
+    expect(html).toContain('Open linked project');
+    expect(html).toContain('/admin/projects/' + id);
+    expect(html).not.toContain('Create or open project');
+    expect(projectPosts).toBe(priorPosts + 1);
+  } finally {
+    linked = priorLinked;
+  }
 });
 
 test('disallowed status updates return 400 without changing the project or audit history', async ({

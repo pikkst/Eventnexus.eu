@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { INBOX_LIMIT, readLeadInboxPage } from '../../lib/admin/lead-inbox';
+import { readInquiryProjectLinks } from '../../lib/admin/inquiry-project-links';
 import type { AdminSession } from '../../lib/auth/session';
 
 export const prerender = false;
@@ -20,6 +21,13 @@ Astro.response.headers.set('Referrer-Policy', 'same-origin');
 if (inbox.kind === 'unavailable') Astro.response.status = 503;
 if (inbox.kind === 'invalid_reference' || inbox.kind === 'invalid_page')
   Astro.response.status = 400;
+const projectLinks =
+  inbox.kind === 'ok'
+    ? await readInquiryProjectLinks(
+        admin,
+        inbox.leads.map((lead) => lead.id)
+      )
+    : null;
 const submittedAt = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -41,7 +49,8 @@ const submittedAt = new Intl.DateTimeFormat('en-GB', {
     </h1>
     <p class="mt-3 text-slate-600">
       Open an inquiry to read the submitted answers. Browse {INBOX_LIMIT}
-      inquiries per page, newest first, or find a specific request by its ID.
+      inquiries per page, newest first, or find a specific request by its ID. Inquiry
+      status describes the submission; a linked project is managed separately.
     </p>
 
     <form method="get" action="/admin/leads" class="mt-7">
@@ -119,11 +128,30 @@ const submittedAt = new Intl.DateTimeFormat('en-GB', {
                 <time datetime={lead.created_at}>
                   {submittedAt.format(new Date(lead.created_at))} (Tallinn)
                 </time>
-                {' · '}
+                {' · Inquiry status: '}
                 {lead.status}
               </p>
               <p class="mt-2 break-all text-sm text-slate-600">
                 Request ID: {lead.id}
+              </p>
+              <p class="mt-2 text-sm text-slate-700">
+                {projectLinks?.kind === 'ok' ? (
+                  projectLinks.links.has(lead.id.toLowerCase()) ? (
+                    <a
+                      class="font-semibold text-primary underline"
+                      href={
+                        '/admin/projects/' +
+                        projectLinks.links.get(lead.id.toLowerCase())
+                      }
+                    >
+                      Open linked project
+                    </a>
+                  ) : (
+                    'No linked project'
+                  )
+                ) : (
+                  'Project link status unavailable'
+                )}
               </p>
             </li>
           ))}

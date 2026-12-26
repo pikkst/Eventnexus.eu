@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../../../layouts/BaseLayout.astro';
 import { readLeadDetail } from '../../../lib/admin/lead-inbox';
+import { readInquiryProjectLinks } from '../../../lib/admin/inquiry-project-links';
 import type { AdminSession } from '../../../lib/auth/session';
 
 export const prerender = false;
@@ -22,6 +23,13 @@ if (result.kind === 'not_found' || result.kind === 'invalid_reference')
   Astro.response.status = 404;
 
 const lead = result.kind === 'ok' ? result.lead : null;
+const projectLinks = lead
+  ? await readInquiryProjectLinks(admin, [lead.id])
+  : null;
+const linkedProject =
+  projectLinks?.kind === 'ok' && lead
+    ? projectLinks.links.get(lead.id.toLowerCase())
+    : undefined;
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -85,27 +93,52 @@ const sections = lead
             <time datetime={lead.created_at}>
               {dateFormat.format(new Date(lead.created_at))} (Tallinn)
             </time>
-            {' · '}
+            {' · Inquiry status: '}
             {lead.status === 'new' ? 'New' : lead.status}
           </p>
           <p class="mt-1 break-all text-sm text-slate-600">
             Request ID: {lead.id}
           </p>
-          <form
-            method="post"
-            action={`/admin/leads/${lead.id}/project`}
-            class="mt-6"
-          >
-            <button
-              type="submit"
-              class="rounded bg-primary px-4 py-2 font-semibold text-white"
-            >
-              Create or open project
-            </button>
-            <p class="mt-2 text-sm text-slate-600">
-              Adds the inquiry to the project board without sending an email.
-            </p>
-          </form>
+          <div class="mt-6">
+            {projectLinks?.kind === 'ok' ? (
+              linkedProject ? (
+                <>
+                  <a
+                    class="inline-block rounded bg-primary px-4 py-2 font-semibold text-white"
+                    href={'/admin/projects/' + linkedProject}
+                  >
+                    Open linked project
+                  </a>
+                  <p class="mt-2 text-sm text-slate-600">
+                    This inquiry is already linked to a project. Its lifecycle
+                    is managed there.
+                  </p>
+                </>
+              ) : (
+                <form method="post" action={`/admin/leads/${lead.id}/project`}>
+                  <p class="mb-2 text-sm text-slate-700">No linked project</p>
+                  <button
+                    type="submit"
+                    class="rounded bg-primary px-4 py-2 font-semibold text-white"
+                  >
+                    Create or open project
+                  </button>
+                  <p class="mt-2 text-sm text-slate-600">
+                    Adds the inquiry to the project board without sending an
+                    email.
+                  </p>
+                </form>
+              )
+            ) : (
+              <p
+                role="alert"
+                class="rounded border border-amber-200 bg-amber-50 p-4 text-amber-900"
+              >
+                Project link status unavailable. The inquiry is still readable.
+                Reload before opening or creating a project.
+              </p>
+            )}
+          </div>
           <div class="mt-8 space-y-4">
             {sections.map(({ title, fields }) => (
               <section class="rounded border border-slate-200 bg-white p-5">
