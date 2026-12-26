@@ -418,6 +418,37 @@ Implement the admin project board view with server-side data fetching, filters, 
 
 ---
 
+### ADM-004.1: Paginated project follow-up drilldown
+
+#### Task Description
+
+Complete the ADM-004 project-board prioritization workflow and ADM-009.1 dashboard attention queue: the dashboard intentionally shows only five projects in each follow-up bucket, but the prior generic board link sorted by creation date and did not locate the remaining scheduled work. Extend the existing board, not a separate list or reminder system.
+
+#### User Story
+
+> As an administrator, I want to open the full overdue or upcoming follow-up queue from the dashboard, apply existing project filters and page through it, so that no project hidden by the dashboard preview is lost.
+
+#### Acceptance Criteria
+
+- Dashboard bucket links open the existing board with a validated `follow_up=overdue` or `follow_up=upcoming` filter. The board filter, due date display and API use the same Tallinn civil-date window and active lifecycle status contract as the dashboard.
+- The database applies the follow-up and existing filters before deterministic earliest-date/ID pagination (25 rows plus one lookahead; retain the existing bounded page limit), and next/previous links preserve the filter. Unfiltered board query/order/response shape and legacy redirects remain unchanged.
+- Reject invalid/duplicate filter parameters before data reads, invalid/closed/duplicate/out-of-order and out-of-window returned rows, and distinguish unavailable data from an empty queue. Protected verified admin only; no new API, schema, customer communications or write.
+- Mobile and desktop board rows show the existing follow-up date only when this filter is selected. Dashboard previews stay bounded and continue to link to project details.
+
+#### Definition of Done
+
+- Exact unit and synthetic upstream tests verify query shape, calendar boundaries, status/filter intersection, ordered pagination, denied access, malformed responses, failure and empty cases.
+- Actual desktop/390 px browser navigation from the dashboard to the filtered board, including next/previous page and existing navigation, passes without overflow. Format, lint, type check and production build pass.
+- Exact hosted CI succeeds and separately authorized read-only live smoke verifies the UI without touching project records. No live verification assumed from local tests.
+
+**EST:** 2 SP
+
+**RT:** Local bounded implementation and testing complete; hosted CI and live smoke pending.
+
+**QA:** Local candidate (26 Dec): 14/14 board unit/SDK cases, 16/16 focused dashboard/board browser and API cases across desktop and 390 px (initial mobile dev-toolbar pointer interception corrected with accessible Enter activation; exact changed case rerun 2/2), and 2/2 additional real production-build Wrangler Pages preview checks (desktop pointer and Pixel 5 touch tap, no development toolbar). Shared Tallinn window and closed-status exclusion, ordered 25+1 pagination, strict filter rejection, existing board/API compatibility, empty and unavailable distinct, actual page 2 and role/no-store/noindex verified. All tests use synthetic upstream; no production data. Format, lint, Astro check and actual build passed; hosted CI and independent live acceptance still pending.
+
+- [ ] Task ID: ADM-004.1
+
 ### ADM-005: Build admin project detail view with status management
 
 ### Task Description
@@ -724,6 +755,8 @@ Extend the admin landing dashboard with a bounded read-only attention queue usin
 **RT:** Local implementation and focused testing completed; exact hosted CI and production acceptance pending.
 
 **QA:** Local candidate verification (26 Dec): 20/20 targeted tests passed (12 HTTP/role/date/response checks and 8 actual Chromium desktop/390 px browser checks). Includes Tallinn midnight/DST/leap boundaries, strict query shape, closed/invalid data rejection, concurrent conflicting dates, bounded overflow, partial outage and genuine empty, escaped action/title, no-store/noindex and project navigation. Synthetic upstream only; no real records read. Hosted CI and production acceptance pending.
+
+**Integration checkpoint (26 Dec):** [#125](https://github.com/pikkst/Eventnexus.eu/pull/125) exact PR CI [51867677103](https://github.com/pikkst/Eventnexus.eu/actions/runs/51867677103) succeeded and merged to main `ee22b7fc997d67e3d1fc987e56c94df9b36309a3`. Main CI [51871074808](https://github.com/pikkst/Eventnexus.eu/actions/runs/51871074808) was in progress at the start of ADM-004.1; no production smoke performed here.
 
 - [ ] Task ID: ADM-009.1
 

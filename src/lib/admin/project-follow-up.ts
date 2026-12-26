@@ -56,24 +56,36 @@ export function followUpWindow(now: Date) {
   return dateOnly(through) ? { today, through } : null;
 }
 
-type CalendarWindow = NonNullable<ReturnType<typeof followUpWindow>>;
+export type CalendarWindow = NonNullable<ReturnType<typeof followUpWindow>>;
+
+/** Shared date/status contract for dashboard and paginated board drilldown. */
+export function matchesFollowUp(
+  status: unknown,
+  dueDate: unknown,
+  bucket: FollowUpBucket,
+  { today, through }: CalendarWindow
+): dueDate is string {
+  return (
+    FOLLOW_UP_STATUSES.includes(status as FollowUpStatus) &&
+    typeof dueDate === 'string' &&
+    dateOnly(dueDate) &&
+    (bucket === 'overdue'
+      ? dueDate < today
+      : dueDate >= today && dueDate <= through)
+  );
+}
 
 function decode(
   input: unknown,
   bucket: FollowUpBucket,
-  { today, through }: CalendarWindow
+  window: CalendarWindow
 ): FollowUpRow | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   const row = input as Record<string, unknown>;
   if (
     typeof row.id !== 'string' ||
     !UUID.test(row.id) ||
-    !FOLLOW_UP_STATUSES.includes(row.status as FollowUpStatus) ||
-    typeof row.follow_up_date !== 'string' ||
-    !dateOnly(row.follow_up_date) ||
-    (bucket === 'overdue'
-      ? row.follow_up_date >= today
-      : row.follow_up_date < today || row.follow_up_date > through) ||
+    !matchesFollowUp(row.status, row.follow_up_date, bucket, window) ||
     (row.next_action !== null &&
       (typeof row.next_action !== 'string' ||
         Array.from(row.next_action).length > 500)) ||

@@ -105,6 +105,15 @@ const date = (value: string) => fmt.format(new Date(value));
     </form>
 
     {
+      result.kind === 'ok' && result.filters.follow_up && (
+        <p class="mt-4 text-sm text-slate-600">
+          Follow-up dates are compared in Tallinn time. Open projects are shown
+          earliest first, including delivered and on-hold projects.
+        </p>
+      )
+    }
+
+    {
       result.kind === 'invalid_filters' ? (
         <p role="alert" class="mt-6 text-red-900">
           Check the filter values and date range.
@@ -151,12 +160,22 @@ const date = (value: string) => fmt.format(new Date(value));
               {result.rows.map((row) => (
                 <tr>
                   {[
-                    <a
-                      class="font-semibold text-primary underline"
-                      href={`/admin/projects/${row.id}`}
-                    >
-                      {row.title || 'Untitled project'}
-                    </a>,
+                    <>
+                      <a
+                        class="font-semibold text-primary underline"
+                        href={`/admin/projects/${row.id}`}
+                      >
+                        {row.title || 'Untitled project'}
+                      </a>
+                      {row.followUpDate && (
+                        <p class="mt-1 text-slate-600">
+                          Follow-up:{' '}
+                          <time datetime={row.followUpDate}>
+                            {date(row.followUpDate + 'T00:00:00Z')}
+                          </time>
+                        </p>
+                      )}
+                    </>,
                     row.leadName || 'Not linked',
                     boardLabel('type', row.type),
                     boardLabel('status', row.status),
@@ -191,6 +210,9 @@ const date = (value: string) => fmt.format(new Date(value));
                     Budget: boardLabel('budget', row.budget),
                     Created: date(row.createdAt),
                     Updated: date(row.updatedAt),
+                    ...(row.followUpDate
+                      ? { 'Follow-up': date(row.followUpDate + 'T00:00:00Z') }
+                      : {}),
                   }).map(([label, value]) => (
                     <div class="min-w-0">
                       <dt class="font-semibold">{label}</dt>

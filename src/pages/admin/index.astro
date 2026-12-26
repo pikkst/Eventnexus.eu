@@ -16,6 +16,7 @@ const boardFilters = [
   'type',
   'timeline',
   'budget',
+  'follow_up',
   'from',
   'to',
   'page',
@@ -57,12 +58,16 @@ const dueDate = (value: string) =>
 const followUpPanels = [
   {
     key: 'overdue-follow-ups',
+    href: '/admin/projects?follow_up=overdue',
+    action: 'Kõik tähtaja ületanud projektid',
     heading: 'Tähtaja ületanud järeltegevused',
     result: followUps.overdue,
     empty: 'Tähtaja ületanud järeltegevusi pole.',
   },
   {
     key: 'upcoming-follow-ups',
+    href: '/admin/projects?follow_up=upcoming',
+    action: 'Kõik läheneva tähtajaga projektid',
     heading: 'Tänased ja lähenevad järeltegevused',
     result: followUps.upcoming,
     empty: 'Täna ega järgmise 7 päeva jooksul pole järeltegevusi planeeritud.',
@@ -139,6 +144,12 @@ const panels = [
               <h3 class="text-lg font-semibold text-slate-900" id={panel.key}>
                 {panel.heading}
               </h3>
+              <a
+                class="mt-1 inline-block text-sm font-semibold text-primary underline"
+                href={panel.href}
+              >
+                {panel.action}
+              </a>
               {panel.result.kind !== 'ok' ? (
                 <p
                   class="mt-4 rounded-md bg-amber-50 p-3 text-sm text-amber-950"

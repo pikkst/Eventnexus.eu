@@ -106,6 +106,8 @@ let followUpFixture:
   | 'empty'
   | null = null;
 const followUpRequests: string[][] = [];
+let followUpBoardFixture: 'ready' | 'empty' | 'down' | null = null;
+const followUpBoardRequests: URL[] = [];
 const followUpTitle = 'Synthetic follow-up <script>not executable</script>';
 const fixtureDateOffset = (date: string, delta: number) => {
   const value = new Date(date + 'T00:00:00Z');
@@ -640,6 +642,51 @@ const stub = createServer((req, res) => {
         row(followUpFixture === 'conflict' ? 1 : 7, window.today),
         row(8, window.through),
       ]);
+    }
+    if (
+      url.searchParams
+        .get('select')
+        ?.includes('updated_at,follow_up_date,lead:')
+    ) {
+      followUpBoardRequests.push(url);
+      const window = followUpWindow(new Date())!;
+      const bounds = url.searchParams.getAll('follow_up_date');
+      const overdue = bounds.length === 1 && bounds[0] === 'lt.' + window.today;
+      const upcoming =
+        bounds.length === 2 &&
+        bounds[0] === 'gte.' + window.today &&
+        bounds[1] === 'lte.' + window.through;
+      const offset = Number(url.searchParams.get('offset'));
+      if (
+        url.searchParams.get('select') !==
+          'id,lead_id,status,created_at,updated_at,follow_up_date,lead:project_leads!projects_lead_id_fkey(id,project_title,full_name,project_type,timeline,budget_range)' ||
+        url.searchParams.get('order') !== 'follow_up_date.asc,id.asc' ||
+        url.searchParams.get('limit') !== '26' ||
+        url.searchParams.get('status') !==
+          'in.(new,reviewed,accepted,in_progress,awaiting_client_input,delivered,blocked,on_hold)' ||
+        ![0, 25].includes(offset) ||
+        (!overdue && !upcoming)
+      )
+        return json({}, 400);
+      if (followUpBoardFixture === 'down') return json({}, 503);
+      if (!followUpBoardFixture || followUpBoardFixture === 'empty')
+        return json([]);
+      const makeRow = (n: number) => ({
+        id: '00000000-0000-4000-8000-' + String(n).padStart(12, '0'),
+        lead_id: fixtureLead.id,
+        status: 'awaiting_client_input',
+        created_at: '2026-12-19T13:00:00Z',
+        updated_at: '2026-12-20T13:00:00Z',
+        follow_up_date: overdue
+          ? fixtureDateOffset(window.today, -1)
+          : window.today,
+        lead: { ...fixtureLead, project_title: 'Board follow-up ' + n },
+      });
+      return json(
+        Array.from({ length: overdue && offset === 0 ? 26 : 1 }, (_, index) =>
+          makeRow(offset + index + 1)
+        )
+      );
     }
     if (dashboardFixture && url.searchParams.get('limit') === '5') {
       if (
@@ -2603,7 +2650,7 @@ test('dashboard follow-up projection is bounded, prioritised, escaped and naviga
       name: 'Tänased ja lähenevad järeltegevused',
     });
     await expect(overdue.getByRole('listitem')).toHaveCount(5);
-    await expect(overdue.getByRole('link')).toHaveText([
+    await expect(overdue.getByRole('listitem').getByRole('link')).toHaveText([
       followUpTitle,
       'Follow-up 2',
       'Follow-up 3',
@@ -2705,6 +2752,112 @@ test('dashboard follow-ups distinguish partial failure, malformed data and genui
   } finally {
     dashboardFixture = null;
     followUpFixture = null;
+  }
+});
+
+test('dashboard links to full overdue follow-up board and preserves pagination at desktop and mobile', async ({
+  context,
+  page,
+  request,
+}, testInfo) => {
+  dashboardFixture = 'ready';
+  followUpFixture = 'ready';
+  followUpBoardFixture = 'ready';
+  followUpBoardRequests.length = 0;
+  if (testInfo.project.name.includes('mobile'))
+    await page.setViewportSize({ width: 390, height: 844 });
+  await context.addCookies([
+    { name: 'sb-access-token', value: 'synthetic-admin', url: base },
+  ]);
+  try {
+    await page.goto(base + '/admin');
+    await expect(
+      page.getByRole('link', { name: 'Kõik läheneva tähtajaga projektid' })
+    ).toHaveAttribute('href', '/admin/projects?follow_up=upcoming');
+    await page
+      .getByRole('link', { name: 'Kõik tähtaja ületanud projektid' })
+      .click();
+    await expect(page).toHaveURL(base + '/admin/projects?follow_up=overdue');
+    await expect(page.getByLabel('Follow-up date')).toHaveValue('overdue');
+    await expect(
+      page.getByRole('link', { name: 'Board follow-up 25', exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Board follow-up 26', exact: true })
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth)
+    ).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await expect(page.getByRole('link', { name: 'Next page' })).toHaveAttribute(
+      'href',
+      '/admin/projects?follow_up=overdue&page=2'
+    );
+    // Exercise accessible link activation. Astro's development-only floating
+    // toolbar can overlay the bottom pagination control on a 390px viewport.
+    await page.getByRole('link', { name: 'Next page' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(
+      base + '/admin/projects?follow_up=overdue&page=2'
+    );
+    await expect(
+      page.getByRole('link', { name: 'Board follow-up 26', exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Previous page' })
+    ).toHaveAttribute('href', '/admin/projects?follow_up=overdue');
+    await expect(page.getByRole('link', { name: 'Next page' })).toHaveCount(0);
+    const prior = await request.get(base + '/admin?follow_up=upcoming', {
+      headers: { Cookie: cookie('admin') },
+      maxRedirects: 0,
+    });
+    expect(prior.status()).toBe(302);
+    expect(prior.headers().location).toBe('/admin/projects?follow_up=upcoming');
+    expect(
+      followUpBoardRequests.map((url) => url.searchParams.get('offset'))
+    ).toEqual(['0', '25']);
+  } finally {
+    dashboardFixture = null;
+    followUpFixture = null;
+    followUpBoardFixture = null;
+  }
+});
+
+test('follow-up board HTTP and API keep verified authorization, filter, empty and unavailable distinct', async ({
+  request,
+}) => {
+  followUpBoardFixture = 'ready';
+  try {
+    const headers = { Cookie: cookie('admin') };
+    const url = base + '/api/admin/projects?follow_up=upcoming';
+    const response = await request.get(url, { headers });
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('no-store');
+    expect(response.headers()['x-robots-tag']).toBe('noindex');
+    expect(await response.json()).toMatchObject({
+      projects: [{ followUpDate: followUpWindow(new Date())!.today }],
+      hasNext: false,
+    });
+    const before = followUpBoardRequests.length;
+    expect(
+      (
+        await request.get(url, { headers: { Cookie: cookie('member') } })
+      ).status()
+    ).toBe(403);
+    expect(
+      (
+        await request.get(base + '/api/admin/projects?follow_up=unknown', {
+          headers,
+        })
+      ).status()
+    ).toBe(400);
+    expect(followUpBoardRequests).toHaveLength(before);
+    followUpBoardFixture = 'empty';
+    const empty = await request.get(url, { headers });
+    expect(await empty.json()).toEqual({ projects: [], hasNext: false });
+    followUpBoardFixture = 'down';
+    expect((await request.get(url, { headers })).status()).toBe(503);
+  } finally {
+    followUpBoardFixture = null;
   }
 });
 

@@ -75,6 +75,8 @@ test('invalid input, duplicate parameters and impossible dates are rejected befo
     'page=0',
     'page=501',
     'budget=__proto__',
+    'follow_up=anything',
+    'follow_up=overdue&follow_up=upcoming',
   ]) {
     const r = await withUpstream(() =>
       readProjectBoard(admin, new URLSearchParams(query))
@@ -132,6 +134,8 @@ test('all board filters are applied by the database before bounded pagination', 
   expect(q.get('offset')).toBe('25');
   expect(q.get('limit')).toBe('26');
   expect(q.get('order')).toBe('created_at.desc,id.desc');
+  expect(q.get('select')).not.toContain('follow_up_date');
+  expect(r.result.rows[0]).not.toHaveProperty('followUpDate');
   expect(JSON.stringify(r.result)).not.toContain('not-for-board');
   const next = boardHref(r.result.filters, 3);
   expect(new URL(next, 'https://example.test').searchParams.get('type')).toBe(
@@ -185,4 +189,101 @@ test('project summary only opens the exact matching ID', async () => {
     (await withUpstream(() => readProjectSummary(admin, id), [])).result
   ).toEqual({ kind: 'not_found' });
   expect(parseBoardFilters(new URLSearchParams())).toMatchObject({ page: 1 });
+});
+
+const followUpNow = new Date('2026-12-31T22:00:00Z');
+const dueRow = (n: number, due: string) => ({
+  ...row,
+  id: '00000000-0000-4000-8000-' + String(n).padStart(12, '0'),
+  status: 'awaiting_client_input',
+  follow_up_date: due,
+});
+
+test('overdue drilldown uses Tallinn date, active statuses and exact ordered pagination with existing filters', async () => {
+  const params = new URLSearchParams(
+    'follow_up=overdue&status=awaiting_client_input&type=landing_page&from=2026-12-01&page=2'
+  );
+  const r = await withUpstream(
+    () => readProjectBoard(admin, params, followUpNow),
+    Array.from({ length: 26 }, (_, index) => dueRow(index + 1, '2026-12-31'))
+  );
+  expect(r.result.kind).toBe('ok');
+  if (r.result.kind !== 'ok') return;
+  expect(r.result.rows).toHaveLength(25);
+  expect(r.result.rows[0].followUpDate).toBe('2026-12-31');
+  expect(r.result.hasNext).toBe(true);
+  expect(r.calls).toHaveLength(1);
+  const q = r.calls[0].url.searchParams;
+  expect(q.get('select')).toBe(
+    'id,lead_id,status,created_at,updated_at,follow_up_date,lead:project_leads!projects_lead_id_fkey!inner(id,project_title,full_name,project_type,timeline,budget_range)'
+  );
+  expect(q.getAll('status')).toEqual([
+    'in.(new,reviewed,accepted,in_progress,awaiting_client_input,delivered,blocked,on_hold)',
+    'eq.awaiting_client_input',
+  ]);
+  expect(q.getAll('follow_up_date')).toEqual(['lt.2027-01-01']);
+  expect(q.get('lead.project_type')).toBe('eq.landing_page');
+  expect(q.get('created_at')).toBe('gte.2026-12-01T00:00:00.000Z');
+  expect(q.get('order')).toBe('follow_up_date.asc,id.asc');
+  expect(q.get('limit')).toBe('26');
+  expect(q.get('offset')).toBe('25');
+  const next = new URL(boardHref(r.result.filters, 3), 'https://example.test');
+  expect(next.searchParams.get('follow_up')).toBe('overdue');
+  expect(next.searchParams.get('status')).toBe('awaiting_client_input');
+  expect(next.searchParams.get('type')).toBe('landing_page');
+  expect(next.searchParams.get('page')).toBe('3');
+});
+
+test('upcoming drilldown includes today and next seven calendar days, rejects outside the window or terminal states', async () => {
+  const params = new URLSearchParams('follow_up=upcoming');
+  const from = dueRow(1, '2027-01-01');
+  const through = dueRow(2, '2027-01-08');
+  const result = await withUpstream(
+    () => readProjectBoard(admin, params, followUpNow),
+    [from, through]
+  );
+  expect(result.result.kind).toBe('ok');
+  expect(result.calls[0].url.searchParams.getAll('follow_up_date')).toEqual([
+    'gte.2027-01-01',
+    'lte.2027-01-08',
+  ]);
+  expect(result.calls[0].url.searchParams.get('order')).toBe(
+    'follow_up_date.asc,id.asc'
+  );
+  for (const bad of [
+    [dueRow(1, '2026-12-31')],
+    [dueRow(1, '2027-01-09')],
+    [dueRow(1, '2027-02-30')],
+    [{ ...from, status: 'completed' }],
+    [{ ...from, follow_up_date: null }],
+    [from, from],
+    [through, from],
+    Array.from({ length: 27 }, (_, i) => dueRow(i + 1, '2027-01-01')),
+  ]) {
+    expect(
+      (
+        await withUpstream(
+          () => readProjectBoard(admin, params, followUpNow),
+          bad
+        )
+      ).result
+    ).toEqual({ kind: 'unavailable' });
+  }
+  expect(
+    (await withUpstream(() => readProjectBoard(admin, params, followUpNow), []))
+      .result
+  ).toMatchObject({ kind: 'ok', rows: [], hasNext: false });
+  expect(
+    (
+      await withUpstream(
+        () => readProjectBoard(admin, params, followUpNow),
+        {},
+        503
+      )
+    ).result
+  ).toEqual({ kind: 'unavailable' });
+  const invalidWindow = await withUpstream(() =>
+    readProjectBoard(admin, params, new Date(NaN))
+  );
+  expect(invalidWindow).toEqual({ result: { kind: 'unavailable' }, calls: [] });
 });
